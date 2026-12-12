@@ -15,8 +15,18 @@
   </header>
 
   <section class="card">
+    <strong>Browser downloads</strong>
+    <form id="downloadForm" class="row">
+      <input id="link" type="url" required placeholder="Paste a direct file link" aria-label="Direct file link" autocomplete="off">
+      <button class="primary">Download</button>
+    </form>
+    <p id="message" class="small" role="status" hidden></p>
+    <ul id="downloads" hidden></ul>
+  </section>
+
+  <section class="card">
     <label class="row">
-      <span>Catch browser downloads</span>
+      <span>Send browser downloads to app</span>
       <input id="interceptEnabled" type="checkbox">
     </label>
     <label class="row">
@@ -39,10 +49,8 @@
     <p id="noStreams" class="muted small">No streams detected yet. Start playing the video.</p>
   </section>
 
-  <p id="message" class="small" hidden></p>
   <p id="offline" class="muted small" hidden>
-    DownloadMaster isn't running. Start the app (it can stay in the tray) and reopen this popup.
-    Until then, downloads go to the browser as usual.
+    Direct files download in your browser. Open DownloadMaster for page extraction, HLS and DASH.
   </p>
 
   <script src="popup.js"></script>

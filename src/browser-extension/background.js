@@ -52,7 +52,7 @@ function updateActionIcon(status) {
     }
   }).catch(() => {});
   chrome.action.setTitle({
-    title: status ? 'DownloadMaster — connected' : 'DownloadMaster — app not running'
+    title: status ? 'DownloadMaster — connected' : 'DownloadMaster — browser mode'
   }).catch(() => {});
 }
 
@@ -65,8 +65,9 @@ async function cookieHeader(url) {
   }
 }
 
-async function post(path, body) {
+async function post(path, body, signal) {
   const response = await fetch(`${API}${path}`, {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
@@ -105,13 +106,13 @@ function baseName(path) {
 chrome.downloads.onCreated.addListener(async (item) => {
   const url = item.finalUrl || item.url;
   if (!/^https?:/i.test(url)) return;               // blob:, data:, file: stay in the browser
-  if (item.byExtensionId === chrome.runtime.id) return; // our own fallback re-download
+  if (item.byExtensionId === chrome.runtime.id) return; // never intercept our own downloads
   if (item.state && item.state !== 'in_progress') return;
 
   const settings = await getSettings();
   if (!settings.interceptEnabled) return;
 
-  const status = await getStatus();
+  const status = await getStatus(true);
   if (!status || !status.interceptEnabled) return;  // app closed or interception off → browser keeps it
 
   const filename = baseName(item.filename) || fileNameFromUrl(url);
@@ -120,12 +121,12 @@ chrome.downloads.onCreated.addListener(async (item) => {
   const typeMatch = ext && (status.fileTypes || []).includes(ext);
   const bigEnough = size > 0 && size >= settings.minSizeMB * 1024 * 1024;
   if (!typeMatch && !bigEnough) return;
+  if (item.paused) return;
 
   try {
-    await chrome.downloads.cancel(item.id);
-    await chrome.downloads.erase({ id: item.id });
+    await chrome.downloads.pause(item.id);
   } catch {
-    // already finished or removed
+    return; // already finished or cannot be paused
   }
 
   const payload = {
@@ -140,11 +141,13 @@ chrome.downloads.onCreated.addListener(async (item) => {
   };
 
   try {
-    await post('/download', payload);
+    await post('/download', payload, AbortSignal.timeout(10000));
   } catch {
-    // The app went away between the status check and the hand-off: give the download back.
-    chrome.downloads.download({ url, filename: filename || undefined }).catch(() => {});
+    // Keep the original request, including its referrer and any existing progress.
+    await chrome.downloads.resume(item.id).catch(() => {});
+    return;
   }
+  await chrome.downloads.cancel(item.id).then(() => chrome.downloads.erase({ id: item.id })).catch(() => {});
 });
 
 // ---- 2. media stream sniffer -----------------------------------------------------------------
@@ -239,6 +242,18 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 // ---- 3. messages from content script and popup ----------------------------------------------
+
+async function downloadInBrowser(rawUrl) {
+  let url;
+  try { url = new URL(rawUrl); } catch {}
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+    throw new Error('Enter a direct HTTP or HTTPS file link.');
+  if (['hls', 'dash'].includes(streamTypeFor(url.href)))
+    throw new Error('Open DownloadMaster for HLS or DASH streams.');
+
+  const id = await chrome.downloads.download({ url: url.href, conflictAction: 'uniquify' });
+  return { ok: true, browser: true, id };
+}
 
 async function sendStream(tab, stream, pageUrl, pageTitle) {
   const referrer = pageUrl || tab?.url || '';
@@ -363,8 +378,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       case 'getStreams':
         return { streams: tabId != null ? await loadStreams(tabId) : [] };
+      case 'downloadLink':
+        if (sender.url !== chrome.runtime.getURL('popup/popup.html')) throw new Error('Use the extension popup.');
+        return downloadInBrowser(message.url);
       case 'sendStream':
-        if (!(await getStatus(true))) throw new Error('DownloadMaster is not running.');
+        if (message.browser || !(await getStatus(true))) {
+          if (!['audio', 'video'].includes(message.stream.type))
+            throw new Error('Open DownloadMaster for HLS or DASH streams.');
+          return downloadInBrowser(message.stream.url);
+        }
         await sendStream(tab, message.stream, message.pageUrl, message.pageTitle);
         return { ok: true };
       case 'sendPage':

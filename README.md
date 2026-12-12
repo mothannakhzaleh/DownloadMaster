@@ -48,7 +48,7 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 - **"New download caught"** window pops up on top of the browser, even while the app sits in the tray
 - **Download button on videos** — hover a video to send the page (yt-dlp, best quality) or a detected **HLS / DASH / MP4** stream
 - **Refresh download address** — if a link expired, start it again in the browser and the app continues the old `.part` file
-- Falls back to the browser's own download when the app isn't running
+- Download direct links and detected audio or video files with the desktop app closed. The extension popup shows progress and lets you pause, resume, cancel or reveal files. Page extraction, HLS and DASH still require the desktop app.
 - **Install from the app**: tray menu or Settings → *Browser extension…* (see [src/browser-extension/README.md](src/browser-extension/README.md))
 
 ### Files (IDM-style engine)

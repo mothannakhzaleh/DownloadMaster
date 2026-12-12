@@ -96,7 +96,7 @@
     badge.button.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      if (badge.menu.hidden) openMenu(badge);
+      if (badge.menu.hidden) openMenu(badge, video);
       else badge.menu.hidden = true;
     });
 
@@ -148,7 +148,8 @@
     return [kind, stream.quality, formatSize(stream.size)].filter(Boolean).join(' · ');
   }
 
-  async function openMenu(badge) {
+  async function openMenu(badge, video) {
+    const request = badge.request = Symbol();
     badge.menu.innerHTML = '';
     badge.menu.hidden = false;
     show(badge);
@@ -160,7 +161,9 @@
       item.innerHTML = '<span class="dm-item-label"></span><span class="dm-item-hint"></span>';
       item.querySelector('.dm-item-label').textContent = label;
       item.querySelector('.dm-item-hint').textContent = hint || '';
+      item.disabled = !onClick;
       item.addEventListener('click', async (event) => {
+        if (!event.isTrusted || !onClick) return;
         event.preventDefault();
         event.stopPropagation();
         badge.menu.hidden = true;
@@ -169,21 +172,40 @@
       badge.menu.appendChild(item);
     };
 
-    add('This video (best quality)', 'Let DownloadMaster read the page', () =>
-      send(badge, { type: 'sendPage', pageUrl: location.href, pageTitle: document.title }));
-
-    let streams = [];
+    add('Checking available downloads…');
+    let streams, status;
     try {
-      const response = await chrome.runtime.sendMessage({ type: 'getStreams' });
-      streams = response?.streams || [];
+      [{ streams }, { status }] = await Promise.all([
+        chrome.runtime.sendMessage({ type: 'getStreams' }),
+        chrome.runtime.sendMessage({ type: 'status' })
+      ]);
     } catch {
-      // extension reloaded; page needs a refresh
+      badge.menu.replaceChildren();
+      add('Refresh the page to reconnect the extension.');
+      return;
     }
-
+    if (badge.request !== request) return;
+    badge.menu.replaceChildren();
+    if (status) {
+      add('This video (best quality)', 'Let DownloadMaster read the page', () =>
+        send(badge, { type: 'sendPage', pageUrl: location.href, pageTitle: document.title }));
+    }
+    // Small files and responses without Content-Length can miss the network filter.
+    const src = video.currentSrc;
+    if (/^https?:/i.test(src) && !/\.(m3u8|mpd|m4s|ts)(?:[?#]|$)/i.test(src)
+        && !streams.some(s => s.url === src)) {
+      streams.unshift({ url: src, type: 'video' });
+    }
     for (const stream of streams) {
-      add(streamLabel(stream), shorten(stream.url), () =>
+      if (['audio', 'video'].includes(stream.type)) {
+        add('Download in browser · ' + streamLabel(stream), shorten(stream.url), () =>
+          send(badge, { type: 'sendStream', stream, browser: true }));
+      }
+      if (status) add('Send to app · ' + streamLabel(stream), shorten(stream.url), () =>
         send(badge, { type: 'sendStream', stream, pageUrl: location.href, pageTitle: document.title }));
     }
+    if (!status && !badge.menu.children.length)
+      add('No direct file detected', 'Play the video or open DownloadMaster for page, HLS or DASH downloads.');
   }
 
   function shorten(url) {
@@ -199,12 +221,10 @@
   async function send(badge, message) {
     try {
       const response = await chrome.runtime.sendMessage(message);
-      if (response && response.ok === false) throw new Error(response.error || 'Failed');
-      toast(badge, 'Sent to DownloadMaster');
+      if (!response?.ok) throw new Error(response?.error || 'Download failed');
+      toast(badge, response.browser ? 'Started in browser' : 'Sent to DownloadMaster');
     } catch (error) {
-      toast(badge, String(error?.message || error).includes('not running')
-        ? 'Start DownloadMaster first'
-        : 'Could not reach DownloadMaster', true);
+      toast(badge, String(error?.message || error), true);
     }
   }
 

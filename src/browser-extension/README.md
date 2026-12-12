@@ -1,12 +1,22 @@
 # DownloadMaster browser extension (Chrome, Edge, Brave, Opera)
 
-Sends browser downloads and videos to the DownloadMaster desktop app — cookies, referrer and
-user agent included, so logged-in downloads work without copying cookies by hand.
+Download direct files in your browser or send them to the DownloadMaster desktop app.
+
+## Browser mode
+
+Paste a direct HTTP or HTTPS link in **Browser downloads** or choose **Download in browser**
+on a video. The browser handles saving the file even if the desktop app is closed. Reopen
+the popup to see progress, pause, resume, cancel or show completed files in their folder.
+The list shows active extension downloads and up to five completed or interrupted items
+from the browser's 50 most recent downloads. Resume depends on browser and server support.
+
+Use a file URL, not a web page. Page extraction, HLS and DASH require the desktop app.
+Some sites restrict direct links or require a fresh login.
 
 ## What it does
 
-- **Catches downloads.** When you click a download link, the extension cancels the browser's
-  download and hands it to DownloadMaster, which shows a "New download caught" window
+- **Catches downloads.** When the app is connected, the extension pauses matching downloads
+  until the app accepts them, then cancels the browser copy. DownloadMaster shows a "New download caught" window
   (even while the app sits in the tray). It catches the file types the app lists
   (zip, exe, iso, mp4, pdf, …) and anything larger than the size you set in the popup.
 - **Video button.** Hover a video on any page and a **Download** button appears in its top-right
@@ -25,7 +35,7 @@ downloads normally.
 2. Open `chrome://extensions` (Edge: `edge://extensions`).
 3. Turn on **Developer mode**.
 4. Click **Load unpacked** and choose the unzipped folder.
-5. Start DownloadMaster. The extension icon turns colored when it's connected.
+5. Optionally start DownloadMaster. The extension icon turns colored when it's connected.
 
 ## How it talks to the app
 
@@ -71,6 +81,6 @@ Every caught download is shown to you before anything is saved.
 
 ## Permissions
 
-`downloads` (catch downloads), `cookies` (send your session cookies for that site only),
+`downloads` (start, manage and catch downloads), `cookies` (send your session cookies for that site only),
 `webRequest` (spot video streams), `storage` (your settings), and access to all sites (to show the
 video button and read cookies for the download's site).

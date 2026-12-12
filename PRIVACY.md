@@ -1,15 +1,17 @@
 # DownloadMaster browser extension — Privacy Policy
 
-_Last updated: November 14, 2026_
+_Last updated: December 12, 2026_
 
-The DownloadMaster extension connects your browser to the DownloadMaster desktop app running on
-the same computer. It has no servers of its own and sends nothing to the developer or anyone else.
+The extension downloads files through your browser and can connect to DownloadMaster on the same computer.
+It has no servers of its own.
 
 ## What the extension handles
 
 | Data | When | Where it goes |
 |---|---|---|
-| Download address, file name, size, type, referring page, browser user agent | You start a download that DownloadMaster takes over, or click its video button | The DownloadMaster app on your computer (`http://127.0.0.1:45780`) |
+| Direct link or media address | You choose a browser download | Your browser requests the file from the source site using its normal download and cookie settings |
+| Active and recent browser downloads | While the popup is open, it filters the browser's list to show downloads started by this extension | Local display only. The extension keeps no separate download history |
+| Download address, file name, size, type, referring page, browser user agent | You start a download that DownloadMaster takes over, or send a video to the app | The DownloadMaster app on your computer (`http://127.0.0.1:45780`) |
 | Cookies for the site of that download or video | Same as above, so downloads that need your login keep working | The DownloadMaster app on your computer |
 | instagram.com cookies | Only when you click **Sync from browser** in the DownloadMaster app and it opens the Instagram sync tab | The DownloadMaster app on your computer |
 | Instagram posts, reels, stories and highlights of one account or post (addresses of the photo/video files, thumbnails, dates, the account name) | Only when you click **Fetch** or **Download** in the DownloadMaster app's Instagram tab and it opens that profile or post with its own one-time code; the extension reads what Instagram's page loads in that tab and nothing else | The DownloadMaster app on your computer |
@@ -18,8 +20,7 @@ the same computer. It has no servers of its own and sends nothing to the develop
 
 ## What the extension does not do
 
-- It does not send any data to the developer, to analytics services, to advertisers or to any
-  server on the internet. Its only network connection is to `127.0.0.1` (your own computer).
+- It does not send download history or usage data to the developer, analytics services or advertisers.
 - It does not sell or share data, and does not use it for anything other than downloading the
   files and videos you ask DownloadMaster to download.
 - It does not load or run code from the internet.
