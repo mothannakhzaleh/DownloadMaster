@@ -38,6 +38,29 @@ public static class FfmpegToolHelper
         return true;
     }
 
+    internal static async Task<IMediaAnalysis> AnalyseAsync(string path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureAvailable();
+
+        // Instances leaves a Kill callback registered after FFprobe exits. Disconnect
+        // it from the caller as soon as this probe finishes, even on failure.
+        using var probe = new CancellationTokenSource();
+        using var registration = cancellationToken.Register(() =>
+        {
+            try
+            {
+                probe.Cancel();
+            }
+            catch (AggregateException ex)
+            {
+                // The process can also exit while cancellation is in flight.
+                ex.Handle(error => error is InvalidOperationException);
+            }
+        });
+        return await FFProbe.AnalyseAsync(path, cancellationToken: probe.Token);
+    }
+
     public static void EnsureAvailable()
     {
         if (!TryConfigure())

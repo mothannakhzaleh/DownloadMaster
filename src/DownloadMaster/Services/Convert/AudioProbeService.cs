@@ -1,6 +1,5 @@
 using System.IO;
 using DownloadMaster.Models;
-using FFMpegCore;
 
 namespace DownloadMaster.Services;
 
@@ -14,9 +13,7 @@ public sealed class AudioProbeService
         if (!AudioFormatCatalog.IsSupportedAudio(path))
             return null;
 
-        FfmpegToolHelper.EnsureAvailable();
-
-        var analysis = await FFProbe.AnalyseAsync(path, cancellationToken: cancellationToken);
+        var analysis = await FfmpegToolHelper.AnalyseAsync(path, cancellationToken);
         var audio = analysis.PrimaryAudioStream;
         var fileInfo = new FileInfo(path);
 

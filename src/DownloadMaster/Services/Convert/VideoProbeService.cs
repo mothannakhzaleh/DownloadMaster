@@ -1,5 +1,4 @@
 using System.IO;
-using FFMpegCore;
 using DownloadMaster.Models;
 
 namespace DownloadMaster.Services;
@@ -14,9 +13,7 @@ public sealed class VideoProbeService
         if (!VideoFormatCatalog.IsSupportedVideo(path))
             return null;
 
-        FfmpegToolHelper.EnsureAvailable();
-
-        var analysis = await FFProbe.AnalyseAsync(path, cancellationToken: cancellationToken);
+        var analysis = await FfmpegToolHelper.AnalyseAsync(path, cancellationToken);
         var video = analysis.PrimaryVideoStream;
         var audio = analysis.PrimaryAudioStream;
         var fileInfo = new FileInfo(path);
