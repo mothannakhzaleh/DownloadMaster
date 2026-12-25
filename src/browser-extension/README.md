@@ -80,7 +80,8 @@ The extension icon turns colored when the app is connected.
 `social-hook.js` runs in the page's own world and reads the photo and video addresses out of the responses the page
 loads anyway (`social-parse.js`, `instagram-parse.js`). It makes no requests of its own. `social.js` keeps the list in
 that tab, matches it to the picture or video under the pointer (post link, id, or the picture's file name) and shows the
-menu. A click sends the chosen addresses to `background.js`, which accepts only `*.cdninstagram.com` and `*.fbcdn.net`
+menu. Facebook streams its answers in pieces and keeps the page loading for a long time, so both are read as they
+arrive. A click sends the chosen addresses to `background.js`, which accepts only `*.cdninstagram.com` and `*.fbcdn.net`
 and starts normal browser downloads.
 
 Only what your login can see and the page has loaded can be saved. Says *Not loaded yet*? Open the post itself or play

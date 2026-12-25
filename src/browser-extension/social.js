@@ -4,7 +4,7 @@
   if (window !== window.top || window.__downloadMasterSocialUi) return;
   window.__downloadMasterSocialUi = true;
 
-  const { Library, idsInUrl, fileName, isMediaUrl } = globalThis.__downloadMasterSocial;
+  const { Library, idsInUrl, fileName, fileKey, isMediaUrl } = globalThis.__downloadMasterSocialLibrary;
   const MIN_SIZE = 180;
   const HIDE_DELAY_MS = 1500;
   const library = new Library();
@@ -101,9 +101,11 @@
     const set = story.length ? story : highlights.length ? highlights : item?.group ? library.inGroup(item.group) : [];
 
     // The file shown right now, when the post has several.
-    const key = isVideo ? '' : globalThis.__downloadMasterSocial.fileKey(src);
-    const shown = item && (item.files.length === 1 ? 0 : item.files.findIndex((f) => key && globalThis.__downloadMasterSocial.fileKey(f.url) === key));
-    return { item, shown: shown ?? -1, set, src: isVideo ? '' : src };
+    const key = isVideo ? '' : fileKey(src);
+    const shown = item && (item.files.length === 1 ? 0 : item.files.findIndex((f) => key && fileKey(f.url) === key));
+    const guess = !item && isVideo && /(^|\.)facebook\.com$/i.test(location.hostname) && location.pathname.startsWith('/stories')
+      ? [...library.items.values()].filter((i) => i.files[0].type === 'video').pop() : null;
+    return { item, shown: shown ?? -1, set, src: isVideo ? '' : src, guess };
   }
 
   // ---- menu -------------------------------------------------------------------------------------------
@@ -112,7 +114,7 @@
   const kindOf = (f) => (f.type === 'video' ? 'video' : 'photo');
   const entry = (item, file, index, url = file.url) => ({ url, name: fileName(item, file, index) });
 
-  function choices({ item, shown, set, src }) {
+  function choices({ item, shown, set, src, guess }) {
     const list = [];
     const single = (it, file, index, label) => {
       if (file.versions?.length > 1) {
@@ -129,6 +131,9 @@
         // Which one a player shows is not known: offer them one by one.
         if (shown < 0) item.files.forEach((f, i) => single(item, f, i, `${i + 1}: ${kindOf(f)}`));
       }
+    } else if (guess) {
+      // Facebook's story player does not say which video it plays; the newest one loaded is the best guess.
+      single(guess, guess.files[0], 0, 'Newest story video loaded');
     } else if (src) {
       list.push({ label: 'This photo', hint: 'The size shown on the page', files: [{ url: src, name: '' }] });
     }

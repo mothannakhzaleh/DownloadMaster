@@ -3,7 +3,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const social = require('../../src/browser-extension/social-parse.js');
+const social = { ...require('../../src/browser-extension/social-parse.js'), ...require('../../src/browser-extension/social-library.js') };
 const instagram = require('../../src/browser-extension/instagram-parse.js');
 
 const fb = (name) => `https://scontent-arn2-1.xx.fbcdn.net/v/t39.30808-6/${name}?_nc_cat=1&oh=x`;
@@ -94,4 +94,14 @@ test('addresses', () => {
 
 test('junk never throws', () => {
   for (const text of ['', 'playable_url', '{"playable_url":', '{"playable_url":null}', 'for (;;);{"playable_url":5}', null]) assert.deepEqual(social.extractText(text), []);
+});
+
+test('no script file is used in both worlds at the same moment (Chrome would load it only once)', () => {
+  const { content_scripts: scripts } = require('../../src/browser-extension/manifest.json');
+  const worlds = new Map();
+  for (const s of scripts) for (const file of s.js) {
+    const key = `${file} ${s.run_at}`;
+    worlds.set(key, new Set([...(worlds.get(key) || []), s.world || 'ISOLATED']));
+  }
+  for (const [key, set] of worlds) assert.equal(set.size, 1, key);
 });

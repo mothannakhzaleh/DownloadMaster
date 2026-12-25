@@ -40,6 +40,20 @@
 
   const watched = (url) => /\/(api\/graphql|graphql\/query|api\/v1\/|ajax\/)/.test(url || '');
 
+  // Facebook streams its answers line by line, for up to half a minute, and then often cuts them off
+  // itself: read every finished line as it comes instead of waiting for the end.
+  function lineReader() {
+    let done = 0; // how much of the text was reported
+    return (text, ended) => {
+      if (!on || typeof text !== 'string') return;
+      const end = ended ? text.length : text.lastIndexOf('\n') + 1;
+      if (end <= done) return;
+      const part = text.slice(done, end);
+      done = end;
+      report(part);
+    };
+  }
+
   const XHR = XMLHttpRequest.prototype;
   const { open, send } = XHR;
   const urls = new WeakMap();
@@ -50,32 +64,71 @@
   XHR.send = function (...args) {
     try {
       if (on && watched(urls.get(this))) {
-        this.addEventListener('load', () => {
+        const read = lineReader();
+        const onData = (event) => {
           try {
-            if (this.responseType === '' || this.responseType === 'text') report(this.responseText);
-            else if (this.responseType === 'json' && this.response) report(JSON.stringify(this.response));
+            const ended = event.type === 'load';
+            if (this.responseType === '' || this.responseType === 'text') read(this.responseText, ended);
+            else if (ended && this.responseType === 'json' && this.response) report(JSON.stringify(this.response));
           } catch {}
-        });
+        };
+        this.addEventListener('progress', onData);
+        this.addEventListener('load', onData);
       }
     } catch {}
     return send.apply(this, args);
   };
+
+  async function readBody(response) {
+    const read = lineReader();
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      text += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      read(text, done);
+      if (done) return;
+    }
+  }
 
   const originalFetch = window.fetch;
   window.fetch = function (...args) {
     const promise = originalFetch.apply(this, args);
     try {
       if (on && watched(String((args[0] && args[0].url) || args[0] || ''))) {
-        promise.then((response) => response.clone().text()).then(report).catch(() => {});
+        promise.then((response) => { if (response.body) return readBody(response.clone()); }).catch(() => {});
       }
     } catch {}
     return promise;
   };
 
-  // The first posts arrive inside the HTML.
-  function readScripts() {
-    for (const script of document.querySelectorAll('script[type="application/json"]')) report(script.textContent || '');
+  // The first posts arrive inside the HTML, which can also take a minute to finish.
+  const seen = new WeakSet();
+  let waitingScripts = new Set();
+  function readScripts(all) {
+    for (const script of document.querySelectorAll('script[type="application/json"]')) {
+      if (!seen.has(script)) { seen.add(script); waitingScripts.add(script); }
+    }
+    for (const script of waitingScripts) {
+      // Something after it in the page means the browser has read it to its end.
+      const complete = all || !script.isConnected || script.nextSibling || script.parentNode.nextSibling;
+      if (!complete) continue;
+      waitingScripts.delete(script);
+      report(script.textContent || '');
+    }
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', readScripts);
-  else readScripts();
+
+  let timer = 0;
+  const observer = new MutationObserver(() => { timer ||= setTimeout(() => { timer = 0; readScripts(false); }, 250); });
+  function finish() {
+    observer.disconnect();
+    clearTimeout(timer);
+    readScripts(true);
+    waitingScripts = new Set();
+  }
+  if (document.readyState === 'loading') {
+    observer.observe(document, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', finish);
+  } else finish();
 })();

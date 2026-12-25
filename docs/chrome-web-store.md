@@ -11,11 +11,11 @@ folder, so that `manifest.json` is at the zip root, for example in PowerShell 7:
 
 ```
 New-Item -ItemType Directory -Force ship/chrome-web-store
-Compress-Archive -Force -Path ship/extension/chrome/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.4.0.zip
-Compress-Archive -Force -Path ship/extension/firefox/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.4.0-firefox.zip
+Compress-Archive -Force -Path ship/extension/chrome/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.4.1.zip
+Compress-Archive -Force -Path ship/extension/firefox/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.4.1-firefox.zip
 ```
 
-Each new upload needs a higher `version` in `src/browser-extension/manifest.json`, or pass `--version 2.4.1`.
+Each new upload needs a higher `version` in `src/browser-extension/manifest.json`, or pass `--version 2.4.2`.
 
 **2.3.0 for existing Chrome users:** the two new required permissions have no warning of their own, so the update
 installs without a prompt and the extension is not disabled. `nativeMessaging` is optional and asked for only when
@@ -133,7 +133,7 @@ https://github.com/mothannakhzaleh/DownloadMaster/releases/latest; while it runs
 Browser mode does not extract videos from YouTube, which the store does not allow; DRM-protected streams are refused.
 2.4.0 adds a download button on Instagram and Facebook. **Risk:** both sites' terms restrict saving content, and a
 reviewer or a complaint from the site can lead to a rejection or takedown. Don't use their names or logos in the
-title, icon or screenshots. To be on the safe side, publish 2.3.0 first and 2.4.0 as a later update. Broad
+title, icon or screenshots. To be on the safe side, publish 2.3.0 first and 2.4.1 as a later update. Broad
 host permissions plus `cookies` usually means an in-depth review (days to weeks).
 
 ## Firefox (addons.mozilla.org)
