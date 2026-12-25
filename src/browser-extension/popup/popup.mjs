@@ -105,7 +105,7 @@ function describe(stream) {
       try {
         const manifest = await loadManifest(stream.url, async (url) => {
           if (url !== stream.url) children.add(url);
-          return fetchManifest(url, { cache: 'force-cache', signal: AbortSignal.timeout(8000) });
+          return fetchManifest(url, { cache: 'force-cache', cookies: false, maxBytes: 8 * 1024 * 1024, signal: AbortSignal.timeout(8000) });
         });
         for (const v of manifest.videos) if (v.url) children.add(v.url);
         for (const v of manifest.videos) for (const a of manifest.audiosFor(v.id)) if (a.url) children.add(a.url);

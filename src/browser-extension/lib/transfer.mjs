@@ -1,5 +1,7 @@
 // Fetches the pieces of a stream: several at a time, retried with growing pauses, handed on in order.
 
+import { checkReach } from './url.mjs';
+
 const WHOLE_CHUNK = 4 * 1024 * 1024;
 const STALL_MS = 30000;
 const FATAL_STATUS = new Set([400, 401, 403, 404, 410, 451]); // asking many times won't change these
@@ -56,6 +58,12 @@ export class Transfer {
     }
   }
 
+  /** Counts parts from the beginning again, for when all of them are loaded a second time. */
+  restart() {
+    this.doneParts = this.doneSeconds = this.missing = 0;
+    this.onProgress();
+  }
+
   #count(bytes) {
     this.bytes += bytes;
     this.onProgress();
@@ -74,6 +82,7 @@ export class Transfer {
     try {
       const headers = range ? { Range: `bytes=${range.offset}-${range.offset + range.length - 1}` } : {};
       const response = await this.fetchImpl(url, { signal, headers, credentials: 'include', cache: 'no-store' });
+      if (response.redirected) checkReach(response.url, url);
       if (!response.ok) {
         response.body?.cancel().catch(() => {});
         throw new HttpError(response.status);

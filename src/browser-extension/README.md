@@ -25,7 +25,8 @@ What comes out:
 | MPEG-TS video with separate audio, WebM, or tracks that are ordinary MP4 files | video and audio as two files; the tab says so |
 | A stream that changes format halfway (for example ads in another resolution) | numbered `.mp4` files |
 
-Limits: streams with DRM (Widevine, PlayReady, FairPlay, SAMPLE-AES) and live streams are refused. Subtitles are not
+Limits: a stream from the internet that points to an address on your local network is refused, and so are browser
+downloads from a private window in Chrome (they would land in the normal window's history). Streams with DRM (Widevine, PlayReady, FairPlay, SAMPLE-AES) and live streams are refused. Subtitles are not
 saved. Streams from private windows are refused too, because extension tabs open in a normal window without that
 window's logins. Pages such as YouTube need the desktop app; the extension has no general page extraction
 and its stream list ignores the media hosts of YouTube, Facebook and Instagram. The file is built in the browser's private storage before it is

@@ -391,7 +391,18 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 // ---- 3. where a download goes: the browser, the downloader tab or the app ---------------------
 
-async function downloadInBrowser(rawUrl) {
+/**
+ * A worker's downloads belong to the normal window: its history and logins. From a private window that
+ * would leave traces, so Firefox is told where they belong and other browsers refuse.
+ */
+function privateOptions(tab) {
+  if (!tab?.incognito) return {};
+  if (chrome.runtime.getURL('').startsWith('moz-extension:')) return { incognito: true };
+  throw new Error("Downloads from a private window would show up in your normal one. Use the browser's own Save as there.");
+}
+
+async function downloadInBrowser(rawUrl, tab) {
+  const options = privateOptions(tab);
   let url;
   try { url = new URL(rawUrl); } catch {}
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password)
@@ -399,7 +410,7 @@ async function downloadInBrowser(rawUrl) {
   const type = streamTypeFor(url.href);
   if (type === 'hls' || type === 'dash') return openDownloader({ url: url.href, type });
 
-  const id = await chrome.downloads.download({ url: url.href, conflictAction: 'uniquify' });
+  const id = await chrome.downloads.download({ url: url.href, conflictAction: 'uniquify', ...options });
   return { ok: true, browser: true, id };
 }
 
@@ -452,11 +463,12 @@ async function saveMedia(files, tab) {
   });
   if (!wanted.length) throw new Error('Nothing to download here.');
 
+  const options = privateOptions(tab);
   let count = 0;
   let problem = null;
   for (const { url, name } of wanted) {
     try {
-      await chrome.downloads.download({ url, ...(name ? { filename: name } : {}), conflictAction: 'uniquify' });
+      await chrome.downloads.download({ url, ...(name ? { filename: name } : {}), conflictAction: 'uniquify', ...options });
       count++;
     } catch (error) {
       problem = error;
@@ -602,7 +614,7 @@ async function downloadFromMenu(info, tab) {
   const isStream = type === 'hls' || type === 'dash';
   if (!(await getStatus(true))) {
     if (isStream) await openDownloader({ url, type }, tab, pageUrl);
-    else await downloadInBrowser(url);
+    else await downloadInBrowser(url, tab);
     return;
   }
   if (isStream) await sendStream(tab, { url, type }, pageUrl);
@@ -689,7 +701,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const stream = checkedStream(message.stream);
         if (message.browser || !(await getStatus(true))) {
           return ['audio', 'video'].includes(stream.type)
-            ? downloadInBrowser(stream.url)
+            ? downloadInBrowser(stream.url, tab)
             : openDownloader(stream, tab, message.pageUrl, message.pageTitle);
         }
         await sendStream(tab, stream, message.pageUrl, message.pageTitle);

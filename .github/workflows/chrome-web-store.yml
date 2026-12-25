@@ -26,6 +26,8 @@ concurrency:
 jobs:
   publish:
     name: Upload and submit
+    # Only code that is on master or tagged as a release reaches users.
+    if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

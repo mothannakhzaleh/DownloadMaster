@@ -3,7 +3,7 @@ import { resolveUrl } from './url.mjs';
 
 export function parseAttributes(text) {
   const attributes = {};
-  for (const [, name, value] of text.matchAll(/([A-Z0-9-]+)\s*=\s*("[^"]*"|[^,]*)/g)) {
+  for (const [, name, value] of text.matchAll(/(?<![A-Z0-9-])([A-Z0-9-]+)\s*=\s*("[^"]*"|[^,]*)/g)) {
     attributes[name] = value.startsWith('"') ? value.slice(1, -1) : value.trim();
   }
   return attributes;

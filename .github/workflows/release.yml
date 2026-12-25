@@ -50,7 +50,6 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
       prerelease: ${{ steps.v.outputs.prerelease }}
       nightly: ${{ steps.v.outputs.nightly }}
-      extension_version: ${{ steps.v.outputs.extension_version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -69,8 +68,6 @@ jobs:
               echo "tag=nightly"
               echo "prerelease=true"
               echo "nightly=true"
-              # Chrome needs 1-4 numeric parts; the run number makes every nightly newer.
-              echo "extension_version=${base%%[-+]*}.$GITHUB_RUN_NUMBER"
             } >> "$GITHUB_OUTPUT"
             echo "Nightly $version"
             exit 0
@@ -93,7 +90,6 @@ jobs:
             echo "tag=v$version"
             echo "prerelease=$prerelease"
             echo "nightly=false"
-            echo "extension_version=$(printf '%s' "$version" | sed -E 's/^([0-9]+(\.[0-9]+){0,3}).*/\1/')"
           } >> "$GITHUB_OUTPUT"
           echo "Releasing v$version (prerelease: $prerelease)"
 
@@ -561,7 +557,6 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
       NIGHTLY: ${{ needs.version.outputs.nightly }}
-      EXT_VERSION: ${{ needs.version.outputs.extension_version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -575,8 +570,9 @@ jobs:
 
       - name: Package browser extension (Chrome / Edge and Firefox)
         run: |
-          # Browsers only accept numeric versions (resolved by the version job).
-          node scripts/build-extension.mjs --version "$EXT_VERSION" --out out/extension
+          # Keeps the version of its own manifest.json, the same as in the store and next to the app: the app
+          # compares it to know what the extension can do.
+          node scripts/build-extension.mjs --out out/extension
           (cd out/extension/chrome && zip -q -r -X "$GITHUB_WORKSPACE/dist/DownloadMaster-$TAG-browser-extension.zip" .)
           (cd out/extension/firefox && zip -q -r -X "$GITHUB_WORKSPACE/dist/DownloadMaster-$TAG-browser-extension-firefox.zip" .)
           ls -la dist

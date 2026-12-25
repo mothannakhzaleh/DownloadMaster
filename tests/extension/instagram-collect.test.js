@@ -7,12 +7,12 @@ const fs = require('node:fs');
 const script = fs.readFileSync(require.resolve('../../src/browser-extension/instagram.js'), 'utf8');
 
 /** answers(payload) is what the app replies; time runs a thousand times faster. */
-async function collect(path, answers) {
-  const session = new Map();
+async function collect(path, answers, saved) {
+  const session = new Map(saved ? [['downloadmaster-collect', JSON.stringify(saved)]] : []);
   const visited = [];
   const notices = [];
   const element = () => ({ style: {}, set textContent(t) { notices.push(t); } });
-  const location = { hash: '#downloadmaster-collect=abc', pathname: path, search: '', origin: 'https://www.instagram.com', href: `https://www.instagram.com${path}`, assign: (to) => visited.push(to) };
+  const location = { hash: saved ? '' : '#downloadmaster-collect=abc', pathname: path, search: '', origin: 'https://www.instagram.com', href: `https://www.instagram.com${path}`, assign: (to) => visited.push(to) };
   const window = { addEventListener() {}, scrollTo() {} };
   window.top = window;
   let now = Date.now();
@@ -44,4 +44,13 @@ test('when the app stops listening halfway, no stories are opened and nothing st
 test('a refused last batch is not reported as delivered', async () => {
   const { notices } = await collect('/p/abc/', ({ phase }) => ({ ok: phase !== 'done', error: 'closed' }));
   assert.ok(!notices.some((n) => /has the list/.test(n)), notices.join(' / '));
+});
+
+test('a collection changed by the page cannot open another site', async () => {
+  const state = { nonce: 'abc', target: 'profile', username: 'someone', phase: 'done', highlights: [], doneHighlights: [], tries: {}, startedAt: Date.now() };
+  assert.deepEqual([...(await collect('/x/', () => ({ ok: true }), state)).visited], ['/someone/']);
+  for (const change of [{ username: '/evil.example' }, { username: '..' }, { username: '' }, { phase: 'highlights', highlights: [{ id: '../../x' }] }, { nonce: null }]) {
+    const { visited } = await collect('/x/', () => ({ ok: true }), { ...state, ...change });
+    assert.deepEqual([...visited], [], JSON.stringify(change));
+  }
 });

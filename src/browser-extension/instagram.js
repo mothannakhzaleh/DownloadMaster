@@ -16,7 +16,21 @@
   const REEL_WAIT_MS = 9000;
   const RESERVED = new Set(['p', 'reel', 'reels', 'tv', 'stories', 'explore', 'accounts', 'direct', 'about', 'developer', 'legal']);
 
-  const load = () => { try { return JSON.parse(sessionStorage.getItem(FLAG) || 'null'); } catch { return null; } };
+  // The page shares this storage: a changed name or id must never become another address to open.
+  const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
+  const valid = (s) => !!s && typeof s === 'object' && matches(s.nonce, /^[a-zA-Z0-9]{1,64}$/)
+    && ((s.target === 'single' && s.username === '')
+      || (s.target === 'profile' && matches(s.username, /^[\w.]{1,60}$/) && !/^\.+$/.test(s.username)))
+    && Number.isFinite(s.startedAt) && !!s.tries && typeof s.tries === 'object'
+    && Array.isArray(s.doneHighlights) && Array.isArray(s.highlights) && s.highlights.every((h) => matches(h?.id, /^\d{1,30}$/));
+  const load = () => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(FLAG) || 'null');
+      return valid(saved) ? saved : null;
+    } catch {
+      return null;
+    }
+  };
   const save = (s) => { try { sessionStorage.setItem(FLAG, JSON.stringify(s)); } catch {} };
   const clear = () => { try { sessionStorage.removeItem(FLAG); } catch {} };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

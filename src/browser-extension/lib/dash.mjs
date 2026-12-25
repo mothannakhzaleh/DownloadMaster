@@ -4,6 +4,9 @@ import { resolveUrl } from './url.mjs';
 
 const MAX_SEGMENTS = 100000; // a broken manifest must not make us build an endless list
 
+const MAX_REPRESENTATIONS = 2000;
+const MAX_PADDING = 20;
+
 const DRM_SYSTEMS = {
   'edef8ba9-79d6-4ace-a3c8-27dcd51d21ed': 'Widevine',
   '9a04f079-9840-4286-ab92-e65be0885f95': 'PlayReady',
@@ -23,7 +26,7 @@ export function fillTemplate(template, values) {
   return template.replace(/\$(?:(RepresentationID|Bandwidth|Number|Time)(?:%0(\d+)d)?)?\$/g, (all, name, width) => {
     if (!name) return '$';
     if (values[name] === undefined) return all;
-    return String(values[name]).padStart(Number(width || 0), '0');
+    return String(values[name]).padStart(Math.min(Number(width || 0), MAX_PADDING), '0');
   });
 }
 
@@ -79,6 +82,11 @@ function expandNumbers(attrs, timescale, periodDuration) {
   return Array.from({ length: count }, (_, i) => ({ time: i * duration, duration }));
 }
 
+function ptoSecondsOf(levels) {
+  const { attrs = {} } = inherited(levels, 'SegmentTemplate') || inherited(levels, 'SegmentList') || inherited(levels, 'SegmentBase') || {};
+  return Number(attrs.presentationTimeOffset || 0) / (Number(attrs.timescale) || 1);
+}
+
 /** The requests for one Representation, in file order. */
 function itemsOf(levels, baseUrl, representation, periodDuration) {
   const template = inherited(levels, 'SegmentTemplate');
@@ -87,7 +95,6 @@ function itemsOf(levels, baseUrl, representation, periodDuration) {
   const info = template || list || base;
   const attrs = info?.attrs || {};
   const timescale = Number(attrs.timescale) || 1;
-  const ptoSeconds = Number(attrs.presentationTimeOffset || 0) / timescale;
   const periodEnd = Number(attrs.presentationTimeOffset || 0) + periodDuration * timescale;
   const timeline = childOf(info, 'SegmentTimeline');
   const initElement = childOf(info, 'Initialization');
@@ -122,7 +129,7 @@ function itemsOf(levels, baseUrl, representation, periodDuration) {
     // SegmentBase or a bare BaseURL: one file that already starts with its own header.
     items.push({ url: baseUrl, range: null, duration: periodDuration || 0, whole: true });
   }
-  return { items, ptoSeconds };
+  return items;
 }
 
 function drmOf(elements) {
@@ -163,6 +170,7 @@ export function parseDash(text, baseUrl) {
   const root = baseOf(mpd, baseUrl);
   const periods = childrenOf(mpd, 'Period');
   let clock = 0;
+  let count = 0;
 
   periods.forEach((period, index) => {
     if (Object.keys(period.attrs).some((k) => k.endsWith(':href')) && !childOf(period, 'AdaptationSet')) {
@@ -196,7 +204,13 @@ export function parseDash(text, baseUrl) {
           label: childOf(adaptation, 'Label')?.text.trim() || adaptation.attrs.label || ''
         };
         const base = baseOf(element, baseOf(adaptation, baseOf(period, root)));
-        Object.assign(representation, itemsOf([period, adaptation, element], base, representation, duration));
+        const levels = [period, adaptation, element];
+        representation.ptoSeconds = ptoSecondsOf(levels);
+        // Only the chosen quality needs its list of segments, which can be long. Not enumerable, so
+        // copying a representation does not build the list either.
+        let items;
+        Object.defineProperty(representation, 'items', { get: () => (items ??= itemsOf(levels, base, representation, duration)) });
+        if (++count > MAX_REPRESENTATIONS) throw new Error('The manifest lists too many versions of the video.');
         representations.push(representation);
       }
     }

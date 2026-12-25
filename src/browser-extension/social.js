@@ -56,10 +56,15 @@
 
   /** Addresses around an element, nearest first: the link it is in, its post's links, then the page. */
   function* nearbyIds(el) {
-    const link = el.closest('a[href]');
-    if (link) yield idsInUrl(link.href);
     const player = el.closest('[data-video-id]');
     if (player) yield { id: player.getAttribute('data-video-id') };
+    const link = el.closest('a[href]');
+    if (link) {
+      const ids = idsInUrl(link.href);
+      yield ids;
+      // It leads to a certain post: when that one is not loaded, any other would be the wrong one.
+      if (!ids.story && (ids.code || ids.id)) return;
+    }
 
     // Climb as long as the surroundings show only this one post.
     for (let node = el.parentElement, i = 0; node && node !== document.body && i < 25; node = node.parentElement, i++) {
@@ -70,7 +75,12 @@
         if (key) found.set(key, ids);
       }
       if (found.size) {
+        const page = idsInUrl(location.href);
         if (found.size === 1) yield [...found.values()][0];
+        if (page.code || (!page.story && page.id)) {
+          if (found.has(page.code || page.id)) yield page;
+          return;
+        }
         break;
       }
     }

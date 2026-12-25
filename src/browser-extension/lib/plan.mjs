@@ -2,6 +2,7 @@
 import { DrmError, LiveError } from './errors.mjs';
 import { parseHls, hlsItems } from './hls.mjs';
 import { parseDash } from './dash.mjs';
+import { checkReach } from './url.mjs';
 
 const CODEC_NAMES = [
   [/avc[13]/i, 'H.264'], [/hvc1|hev1/i, 'H.265'], [/dvh/i, 'Dolby Vision'], [/av01/i, 'AV1'], [/vp0?9/i, 'VP9'], [/vp0?8/i, 'VP8']
@@ -35,8 +36,9 @@ function checkMedia(playlist) {
  */
 export async function loadManifest(url, fetchText) {
   const { text, url: finalUrl } = await fetchText(url);
+  checkReach(finalUrl, url);
   if (/^\uFEFF?\s*#EXTM3U/.test(text)) return hlsManifest(parseHls(text.trimStart(), finalUrl), finalUrl, fetchText);
-  if (/<(?:\w+:)?MPD[\s>]/.test(text.slice(0, 4096))) return dashManifest(parseDash(text, finalUrl));
+  if (/<(?:\w+:)?MPD[\s>]/.test(text.slice(0, 4096))) return dashManifest(parseDash(text, finalUrl), finalUrl);
   if (/<html|<!doctype html/i.test(text.slice(0, 1024))) throw new Error('The site returned a web page instead of the stream.');
   throw new Error('This address is not an HLS or DASH stream.');
 }
@@ -48,7 +50,8 @@ function hlsManifest(playlist, finalUrl, fetchText) {
   const loaded = new Map();
   const load = (url) => {
     if (!loaded.has(url)) {
-      const loading = fetchText(url).then(({ text, url: at }) => {
+      const loading = Promise.resolve().then(() => fetchText(checkReach(url, finalUrl))).then(({ text, url: at }) => {
+        checkReach(at, finalUrl);
         const media = parseHls(text, at);
         if (media.kind !== 'media') throw new Error('The playlist points to another list of qualities.');
         return checkMedia(media);
@@ -66,7 +69,7 @@ function hlsManifest(playlist, finalUrl, fetchText) {
       type: 'hls',
       videos: [{ id: '0', label: 'Original quality', height: 0, bandwidth: 0 }],
       audiosFor: () => [],
-      select: async () => plan([trackOf('video', playlist)], 0)
+      select: async () => plan([trackOf('video', playlist)], 0, finalUrl)
     };
   }
   if (!playlist.variants.length) throw new Error('The playlist lists no video.');
@@ -100,14 +103,14 @@ function hlsManifest(playlist, finalUrl, fetchText) {
         const groups = (t) => new Set(t.items.map((i) => i.group)).size;
         if (groups(tracks[0]) !== groups(tracks[1])) for (const t of tracks) for (const i of t.items) i.group = 0;
       }
-      return plan(tracks, video.averageBandwidth || video.bandwidth);
+      return plan(tracks, video.averageBandwidth || video.bandwidth, finalUrl);
     }
   };
 }
 
 // ---- DASH ---------------------------------------------------------------------------------------
 
-function dashManifest(manifest) {
+function dashManifest(manifest, finalUrl) {
   if (manifest.live) throw new LiveError();
   if (manifest.drm) throw new DrmError(manifest.drm);
 
@@ -158,12 +161,18 @@ function dashManifest(manifest) {
       const choices = audiosFor(videoId);
       const audio = choices.find((a) => a.id === audioId) || choices[0];
       const wanted = [video.audioOnly ? null : video, audio].filter(Boolean);
-      return plan(wanted.map(trackFor), wanted.reduce((n, r) => n + r.bandwidth, 0));
+      return plan(wanted.map(trackFor), wanted.reduce((n, r) => n + r.bandwidth, 0), finalUrl);
     }
   };
 }
 
-function plan(tracks, bandwidth) {
+function plan(tracks, bandwidth, from) {
+  for (const { items } of tracks) {
+    for (const item of items) {
+      checkReach(item.url, from);
+      if (item.key) checkReach(item.key.url, from);
+    }
+  }
   const duration = Math.max(...tracks.map((t) => t.duration));
   return {
     tracks,

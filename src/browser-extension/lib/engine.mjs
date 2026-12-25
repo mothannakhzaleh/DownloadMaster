@@ -97,6 +97,7 @@ export async function runPlan(plan, transfer, openFile) {
       await Promise.allSettled(created.map((s) => s.discard()));
       notes.push(`${error.message} It was saved without rebuilding the file${tracks.length > 1 ? 's: video and audio are separate' : ''}.`);
       await Promise.allSettled(tracks.map((t) => t.close()));
+      transfer.restart?.();
       tracks = await Promise.all(plan.tracks.map((t) => openTrack(t, transfer)));
     }
   } else if (tracks.length > 1) {
