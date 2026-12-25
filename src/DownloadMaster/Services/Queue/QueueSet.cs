@@ -64,13 +64,19 @@ public sealed class QueueSet
         {
             if (queue.RenamedFrom is { } old && _schedulers.ContainsKey(old))
                 renamed[old] = queue.Name;
-            queue.RenamedFrom = null;
         }
+
+        // A queue is gone when no queue carries on its downloads, even if another one took its name.
+        bool Continues(string name) =>
+            settings.Queues.Any(q => string.Equals(q.RenamedFrom ?? q.Name, name, StringComparison.OrdinalIgnoreCase));
+        var deleted = _schedulers.Keys.Where(n => n != DownloadQueue.Main && !Continues(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var queue in settings.Queues)
+            queue.RenamedFrom = null;
 
         // Every queue whose name disappears gives up its items; they start over under their new name.
         var restart = new List<DownloadItem>();
         var vanished = _schedulers.Keys
-            .Where(n => n != DownloadQueue.Main && (renamed.ContainsKey(n) || DownloadQueue.Find(settings, n) is null))
+            .Where(n => n != DownloadQueue.Main && (renamed.ContainsKey(n) || deleted.Contains(n)))
             .ToList();
         foreach (var name in vanished)
         {
@@ -79,10 +85,13 @@ public sealed class QueueSet
                 restart.Add(item);
         }
 
-        foreach (var (item, name) in _items()
-                     .Where(i => i.QueueName is not null && renamed.ContainsKey(i.QueueName))
-                     .Select(i => (i, renamed[i.QueueName!])).ToList())
-            item.QueueName = name;
+        foreach (var item in _items().Where(i => i.QueueName is not null).ToList())
+        {
+            if (renamed.TryGetValue(item.QueueName!, out var name))
+                item.QueueName = name;
+            else if (deleted.Contains(item.QueueName!))
+                item.QueueName = DownloadQueue.Main;
+        }
 
         _settings = settings;
         foreach (var name in vanished)
@@ -158,7 +167,8 @@ public sealed class QueueSet
             _pause,
             _resume,
             () => _items().Where(i => IsIn(i, name)),
-            _clock);
+            _clock,
+            _withdraw);
         scheduler.Changed += () => Changed?.Invoke();
         _schedulers[name] = scheduler;
     }

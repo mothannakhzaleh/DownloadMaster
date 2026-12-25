@@ -159,6 +159,7 @@ public sealed class HttpFileDownloadService
                 state.Url = item.Url;
                 state.DownloadUrl = string.Empty;
                 state.LastModified = null;
+                state.ETag = null;
             }
 
             if (string.IsNullOrWhiteSpace(state.DownloadUrl))
@@ -551,6 +552,9 @@ public sealed class HttpFileDownloadService
                     throw new InvalidOperationException($"The server sent bytes from {from} instead of {start}.");
                 if (total > 0 && range?.Length is { } length && length != total)
                     throw new InvalidOperationException(DifferentFileMessage(length, total));
+                if (_checkLastModified && _state.LastModified is null
+                    && _state.ETag is { } tag && response.Headers.ETag is { IsWeak: false } now && now.Tag != tag)
+                    throw new InvalidOperationException("The link now points to a different file. Start it again in the browser, or remove it and download it anew.");
                 if (_checkLastModified && _state.LastModified is { } saved
                     && response.Content.Headers.LastModified is { } current && current != saved
                     && (_state.ETag is null || response.Headers.ETag?.Tag != _state.ETag))
@@ -797,7 +801,7 @@ public sealed class HttpFileDownloadService
             FileName = ResolveFileNameFromHeaders(url, response),
             ContentType = response.Content.Headers.ContentType?.MediaType,
             LastModified = response.Content.Headers.LastModified,
-            ETag = response.Headers.ETag?.Tag,
+            ETag = response.Headers.ETag is { IsWeak: false } tag ? tag.Tag : null,
             DownloadUrl = resolved?.DownloadUrl ?? url,
             ForceSingleConnection = resolved?.ForceSingleConnection ?? false
         };

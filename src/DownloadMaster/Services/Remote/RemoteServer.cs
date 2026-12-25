@@ -40,6 +40,12 @@ public sealed class RemoteServer : IDisposable
     private readonly ConcurrentDictionary<string, (int Count, DateTime Until)> _failures = new();
     private TcpListener? _listener;
 
+    // Anyone on the network can connect before showing a token: keep one device from using everything up.
+    private const int MaxConnections = 64;
+    private const int MaxConnectionsPerAddress = 16;
+    private readonly ConcurrentDictionary<string, int> _connections = new();
+    private int _connectionCount;
+
     /// <param name="certificate">Turns HTTPS on; disposed with the server.</param>
     /// <param name="linkHost">Host name for the pairing link instead of this computer's addresses (containers, DNS names).</param>
     public RemoteServer(IRemoteHost host, string token, bool headless = false, X509Certificate2? certificate = null, string? linkHost = null)
@@ -151,8 +157,28 @@ public sealed class RemoteServer : IDisposable
                 return;
             }
 
-            _ = Task.Run(() => HandleClientAsync(client, ct), ct);
+            var address = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "?";
+            var fromAddress = _connections.AddOrUpdate(address, 1, (_, n) => n + 1);
+            if (Interlocked.Increment(ref _connectionCount) > MaxConnections || fromAddress > MaxConnectionsPerAddress)
+            {
+                client.Dispose();
+                Leave(address);
+                continue;
+            }
+
+            _ = Task.Run(async () =>
+            {
+                try { await HandleClientAsync(client, ct); }
+                finally { Leave(address); }
+            }, CancellationToken.None);
         }
+    }
+
+    private void Leave(string address)
+    {
+        Interlocked.Decrement(ref _connectionCount);
+        if (_connections.AddOrUpdate(address, 0, (_, n) => n - 1) <= 0)
+            _connections.TryRemove(new KeyValuePair<string, int>(address, 0));
     }
 
     private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
@@ -242,9 +268,12 @@ public sealed class RemoteServer : IDisposable
         if (IsLockedOut(request.RemoteAddress))
             return HttpResponseData.Error(429, "Too many wrong tokens; try again in a few minutes");
 
-        if (!RemoteSecurity.TokenMatches(PresentedToken(request), _token))
+        var presented = PresentedToken(request);
+        if (!RemoteSecurity.TokenMatches(presented, _token))
         {
-            RecordFailure(request.RemoteAddress);
+            // Without a token nobody is guessing; counting it would let any web page lock this computer out.
+            if (!string.IsNullOrEmpty(presented))
+                RecordFailure(request.RemoteAddress);
             return HttpResponseData.Error(401, "Pairing token missing or wrong");
         }
 

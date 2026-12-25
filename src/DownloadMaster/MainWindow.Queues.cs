@@ -116,6 +116,8 @@ public partial class MainWindow
                 _ = StartOrScheduleAsync(item);
         }
 
+        if (_store.LoadFailed)
+            StatusText.Text = _loc.Get("QueueListLocked");
         _items.CollectionChanged += (_, _) => _store.SaveSoon();
     }
 }

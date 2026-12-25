@@ -64,6 +64,9 @@ public sealed class ManagerRemoteHost : IRemoteHost
         _store?.Watch(item);
     }
 
+    /// <summary>The saved list could not be opened, so nothing is saved in this run.</summary>
+    public bool StoreUnavailable => _store?.LoadFailed == true;
+
     /// <summary>
     /// Brings back the list of the last run: interrupted downloads continue (file downloads from where
     /// they stopped), paused ones stay paused. Returns how many were started.

@@ -138,7 +138,7 @@ public static class Commands
         var name = RemoteSecurity.CleanFileName(a.Name);
 
         // 1. The desktop app (or a server on this computer) through the local bridge.
-        if (SingleInstance.TryHandOff(LaunchOptions.Build(a.Url!, folder, name, noConfirm: !a.Confirm)))
+        if (a.Server is null && SingleInstance.TryHandOff(LaunchOptions.Build(a.Url!, folder, name, noConfirm: !a.Confirm)))
         {
             Console.WriteLine("Sent to DownloadMaster.");
             return ExitCodes.Ok;
@@ -375,6 +375,8 @@ public static class Commands
         var restored = await host.RestoreAsync();
 
         Console.WriteLine($"DownloadMaster server {version} — saving to {saveFolder}");
+        if (host.StoreUnavailable)
+            Console.Error.WriteLine("Warning: the saved download list could not be opened; this run is not saved.");
         if (host.Items.Count > 0)
             Console.WriteLine($"Restored {host.Items.Count} downloads, continuing {restored}.");
         Console.WriteLine(a.Network
@@ -428,7 +430,7 @@ public static class Commands
             if (launch.Url is null)
                 return;
             // Command-line folders must still stay inside the save folder.
-            var folder = launch.Folder is null ? saveFolder : RemoteSecurity.ResolveFolder(saveFolder, Path.GetRelativePath(saveFolder, launch.Folder));
+            var folder = launch.Folder is null ? saveFolder : RemoteSecurity.ResolveFolder(saveFolder, Path.GetRelativePath(saveFolder, launch.Folder) is var relative and not "." ? relative : null);
             if (folder is null)
             {
                 Log($"Refused {launch.Url}: folder {launch.Folder} is outside {saveFolder}");

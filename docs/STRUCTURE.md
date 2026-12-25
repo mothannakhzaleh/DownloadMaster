@@ -168,7 +168,7 @@ pre-release. Every file is listed in `SHA256SUMS.txt`.
 | `DownloadMaster-<tag>-linux-x64.deb` | dpkg-deb | `/opt/downloadmaster`, `/usr/bin/downloadmaster` (+ `downloadmaster-cli`), menu entry and icon; tag versions become Debian versions (`2.0.0-nightly.5` → `2.0.0~nightly.5`) |
 | `DownloadMaster-<tag>-osx-arm64.zip` / `-osx-x64.zip` | ditto | Ad-hoc signed `DownloadMaster.app` (tools in `Contents/MacOS/tools`) + README |
 | `DownloadMaster-<tag>-osx-arm64.dmg` / `-osx-x64.dmg` | hdiutil (UDZO) | The same `.app` with an Applications shortcut |
-| `DownloadMaster-<tag>-browser-extension.zip` | zip | The extension, with a Chrome-compatible numeric version |
+| `DownloadMaster-<tag>-browser-extension.zip` | zip | The extension, with the version of its own `manifest.json` |
 | `DownloadMaster-<tag>-browser-extension-firefox.zip` | zip | The Firefox build (unsigned) |
 
 The command-line tool (`src/DownloadMaster.Cli`, `downloadmaster-cli`) is published next to the app in every

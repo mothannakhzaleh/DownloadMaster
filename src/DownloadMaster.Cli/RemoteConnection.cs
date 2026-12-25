@@ -27,6 +27,9 @@ public static class RemoteConnection
         if (!typedScheme && !uri.IsLoopback)
             uri = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = uri.Port }.Uri;
 
+        if (a.Fingerprint is not null && uri.Scheme != Uri.UriSchemeHttps)
+            throw new CliUsageException("--fingerprint needs an https:// server: over plain HTTP nothing can be checked");
+
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false };
         if (uri.Scheme == Uri.UriSchemeHttps)
         {

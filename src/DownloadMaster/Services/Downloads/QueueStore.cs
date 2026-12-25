@@ -108,9 +108,7 @@ public sealed class QueueStore : IDisposable
                     .Select(ToSaved)
                     .ToList();
                 Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-                var temp = _path + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(saved, JsonOptions));
-                File.Move(temp, _path, overwrite: true);
+                AtomicFile.WriteAllText(_path, JsonSerializer.Serialize(saved, JsonOptions));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -136,6 +134,9 @@ public sealed class QueueStore : IDisposable
         _timer.Dispose();
     }
 
+    /// <summary>The saved list could not be opened; nothing is saved in this session so it stays as it is.</summary>
+    public bool LoadFailed { get; private set; }
+
     public IReadOnlyList<SavedDownload> Load()
     {
         if (!File.Exists(_path))
@@ -159,6 +160,7 @@ public sealed class QueueStore : IDisposable
             // Another program holds it: better not to save this session than to replace a good list.
             lock (_writeLock)
                 _stopped = true;
+            LoadFailed = true;
             return [];
         }
     }

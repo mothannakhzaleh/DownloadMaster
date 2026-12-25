@@ -197,6 +197,28 @@ await Run("wrong tokens lock the client out", async () =>
 
     Check(codes.Take(10).All(c => c == 401), $"first ten 401 ({string.Join(",", codes)})");
     Check(codes.Skip(10).All(c => c == 429), "then 429");
+
+    using var tokenless = new RemoteServer(host, token);
+    Check(tokenless.TryStart(0, false, out _), "start");
+    for (var i = 0; i < 15; i++)
+        (await anon.GetAsync($"http://127.0.0.1:{tokenless.Port}/api/v1/info")).Dispose();
+    using var still = await paired.GetAsync($"http://127.0.0.1:{tokenless.Port}/api/v1/info");
+    Check(still.StatusCode == HttpStatusCode.OK, "requests without a token lock nobody out");
+
+    // Idle connections from one address are limited, and leave room again when they close.
+    var idle = new List<System.Net.Sockets.TcpClient>();
+    for (var i = 0; i < 40; i++)
+    {
+        var c = new System.Net.Sockets.TcpClient();
+        await c.ConnectAsync(IPAddress.Loopback, tokenless.Port);
+        idle.Add(c);
+    }
+
+    await Task.Delay(300);
+    var open = idle.Count(c => !(c.Client.Poll(0, System.Net.Sockets.SelectMode.SelectRead) && c.Available == 0));
+    idle.ForEach(c => c.Dispose());
+    Check(open <= 16, $"{open} idle connections kept");
+    await UntilAsync(async () => { try { using var r = await paired.GetAsync($"http://127.0.0.1:{tokenless.Port}/api/v1/info"); return r.IsSuccessStatusCode; } catch (HttpRequestException) { return false; } }, 5);
 });
 
 await Run("extension cookie relay (Instagram sync for Chrome/Edge)", async () =>
@@ -483,8 +505,41 @@ await Run("named queues have their own slots; raising a limit applies at once", 
     Check(m.Withdraw(items[1]) && !m.Withdraw(items[0]), "only waiting items can be withdrawn");
     await Task.Delay(200);
     Check(items[1].Status == DownloadStatus.Queued, "withdrawn is not cancelled");
-    foreach (var item in items)
+    // Renamed with one running: it still counts, so the limit holds under the new name.
+    s.Current.Queues = [new DownloadQueue { Name = "Late", RenamedFrom = "Media", MaxConcurrent = 2 }];
+    m.ApplyQueueSettings();
+    files.Files["/q3/v3.bin"] = MakeData(900 * 1024, 23);
+    var third = FileItem("/q3/v3.bin");
+    third.QueueName = "Late";
+    await m.EnqueueAsync(third);
+    await Task.Delay(300);
+    Check(third.Status == DownloadStatus.Queued, $"both slots are still taken after a rename ({third.Status})");
+    m.Cancel(items[2]);
+    await Until(() => third.Status == DownloadStatus.Downloading, 3);
+    foreach (var item in items.Append(third))
         m.Cancel(item);
+    files.Throttle = (_, _) => 0;
+});
+
+await Run("moving a waiting download keeps its login file", async () =>
+{
+    var (m, s) = NewManager();
+    s.Current.MaxConcurrentDownloads = 1;
+    m.ApplyQueueSettings();
+    files.Files["/q5/a.bin"] = MakeData(900 * 1024, 25);
+    files.Throttle = (path, _) => path == "/q5/a.bin" ? 200 * 1024 : 0;
+    var running = FileItem("/q5/a.bin");
+    var folder = Directory.CreateDirectory(Path.Combine(runDir, "ig-login")).FullName;
+    var waiting = new DownloadItem { Url = "https://www.instagram.com/p/x/", Kind = DownloadKind.Instagram, InstagramCookieTempDir = folder, SaveFolder = runDir };
+    await m.EnqueueAsync(running);
+    await m.EnqueueAsync(waiting);
+    Check(m.Withdraw(waiting), "withdrawn");
+    await Task.Delay(200);
+    Check(Directory.Exists(folder) && waiting.Status == DownloadStatus.Queued, "login file kept for the next attempt");
+    await m.EnqueueAsync(waiting);
+    m.Cancel(waiting);
+    await Until(() => !Directory.Exists(folder), 3);
+    m.Cancel(running);
     files.Throttle = (_, _) => 0;
 });
 
@@ -591,6 +646,15 @@ await Run("queue windows: rename, delete and move with paused downloads", async 
     Check(running.Status == DownloadStatus.Paused, "and paused");
     await set.MoveAsync(moved, "");
     Check(moved.Status == DownloadStatus.Downloading, "moving to an open queue goes on");
+
+    // "Other" deleted and "Late" renamed to "Other" in one go: the deleted queue's downloads go to Main.
+    var orphan = New("Other", DownloadStatus.Queued);
+    await set.StartOrHoldAsync(orphan);
+    var tookName = Night("Other");
+    tookName.RenamedFrom = "Late";
+    await set.ConfigureAsync(new AppSettings { Queues = [tookName] });
+    Check(orphan.QueueName == "" && started.Contains(orphan), "a deleted queue's downloads do not follow its name");
+    Check(held.QueueName == "Other" && set.IsHeld(held), "the renamed queue's do");
     await set.ConfigureAsync(new AppSettings());
     Check(running.Status == DownloadStatus.Downloading && started.Contains(held), "deleting the queue lets everything go on");
 });
@@ -668,6 +732,8 @@ await Run("HTTPS: same port, stable certificate, plain HTTP rules", async () =>
     // Without a scheme another computer is only asked over HTTPS; the plain server never sees a request.
     var (plain, _, plainErr) = await RunCli(["list", "--server", $"{Environment.MachineName}:{remote.Port}", "--token", token]);
     Check(plain == 3, $"no silent plain HTTP ({plain} {plainErr})");
+    var (unsafePin, _, _) = await RunCli(["list", "--server", $"http://127.0.0.1:{secure.Port}", "--token", token, "--fingerprint", fingerprint]);
+    Check(unsafePin == 2, "a fingerprint over plain HTTP is refused");
     var (right, _, problem) = await RunCli(["list", "--server", server, "--token", token, "--fingerprint", fingerprint]);
     Check(right == 0, $"right fingerprint → {right} {problem}");
 });

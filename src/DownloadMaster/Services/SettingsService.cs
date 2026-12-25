@@ -67,15 +67,7 @@ public sealed class SettingsService
         Directory.CreateDirectory(SettingsDir);
         Directory.CreateDirectory(settings.DefaultSavePath);
         var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-        // Write-then-rename: a crash or full disk never leaves half a settings file.
-        var temp = SettingsPath + ".tmp";
-        // The file holds the pairing token: readable by this user only.
-        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using (var writer = new StreamWriter(temp, options))
-            writer.Write(json);
-        File.Move(temp, SettingsPath, overwrite: true);
+        AtomicFile.WriteAllText(SettingsPath, json); // holds the pairing token
         ToolLocator.ConfigureBundled();
     }
 

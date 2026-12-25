@@ -56,8 +56,10 @@ public static class MiniHttp
             if (read == 0)
                 return null;
 
+            // Only the new bytes (and the three before them) can complete the end mark.
+            var from = Math.Max(0, (int)head.Length - 3);
             head.Write(buffer, 0, read);
-            headerEnd = IndexOfHeaderEnd(head.GetBuffer(), (int)head.Length);
+            headerEnd = IndexOfHeaderEnd(head.GetBuffer(), from, (int)head.Length);
             if (headerEnd >= 0)
                 break;
             if (head.Length > MaxHeaderBytes)
@@ -195,9 +197,9 @@ public static class MiniHttp
         await stream.FlushAsync(ct);
     }
 
-    private static int IndexOfHeaderEnd(byte[] data, int length)
+    private static int IndexOfHeaderEnd(byte[] data, int start, int length)
     {
-        for (var i = 0; i + 3 < length; i++)
+        for (var i = start; i + 3 < length; i++)
         {
             if (data[i] == '\r' && data[i + 1] == '\n' && data[i + 2] == '\r' && data[i + 3] == '\n')
                 return i;

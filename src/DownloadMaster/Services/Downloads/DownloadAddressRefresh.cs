@@ -76,6 +76,7 @@ public static class DownloadAddressRefresh
             state.DownloadUrl = string.Empty;
             // Another mirror may report another date for the same file; the size check still applies.
             state.LastModified = null;
+            state.ETag = null;
             FileDownloadStateStore.Save(state);
         }
 

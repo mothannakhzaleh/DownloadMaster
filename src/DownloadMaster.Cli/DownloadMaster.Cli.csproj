@@ -30,6 +30,7 @@
     <Compile Include="..\DownloadMaster\Models\FileDownloadState.cs" Link="Shared\Models\FileDownloadState.cs" />
     <Compile Include="..\DownloadMaster\Models\SegmentProgress.cs" Link="Shared\Models\SegmentProgress.cs" />
     <Compile Include="..\DownloadMaster\Services\AppPaths.cs" Link="Shared\Services\AppPaths.cs" />
+    <Compile Include="..\DownloadMaster\Services\AtomicFile.cs" Link="Shared\Services\AtomicFile.cs" />
     <Compile Include="..\DownloadMaster\Services\SettingsService.cs" Link="Shared\Services\SettingsService.cs" />
     <Compile Include="..\DownloadMaster\Services\ToolLocator.cs" Link="Shared\Services\ToolLocator.cs" />
     <Compile Include="..\DownloadMaster\Services\FormatHelpers.cs" Link="Shared\Services\FormatHelpers.cs" />

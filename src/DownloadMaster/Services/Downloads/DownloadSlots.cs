@@ -7,11 +7,18 @@ namespace DownloadMaster.Services;
 /// </summary>
 public sealed class DownloadSlots
 {
-    private sealed class QueueState
+    /// <summary>A queue's counters; the download that got a slot keeps it to give the slot back.</summary>
+    public sealed class Slot
+    {
+        internal QueueState State = null!;
+    }
+
+    internal sealed class QueueState
     {
         public int Limit = 1;
         public int Active;
-        public readonly LinkedList<TaskCompletionSource> Waiting = new();
+        public readonly HashSet<Slot> Slots = [];
+        public readonly LinkedList<TaskCompletionSource<Slot>> Waiting = new();
     }
 
     private readonly object _lock = new();
@@ -33,22 +40,48 @@ public sealed class DownloadSlots
             return Get(queue).Active;
     }
 
-    /// <summary>Waits for a slot. When it throws, no slot was taken.</summary>
-    public async Task AcquireAsync(string queue, CancellationToken ct)
+    /// <summary>
+    /// Follows renamed and deleted queues: <paramref name="newName"/> tells where each queue goes. Running
+    /// downloads count against the queue they end up in, so its limit holds.
+    /// </summary>
+    public void Remap(Func<string, string> newName)
     {
-        ct.ThrowIfCancellationRequested();
-        LinkedListNode<TaskCompletionSource> node;
-        QueueState state;
         lock (_lock)
         {
-            state = Get(queue);
-            if (state.Active < state.Limit && state.Waiting.Count == 0)
+            var old = _queues.ToList();
+            _queues.Clear();
+            foreach (var (name, state) in old)
             {
-                state.Active++;
-                return;
-            }
+                var target = newName(name);
+                if (_queues.TryAdd(target, state))
+                    continue;
 
-            node = state.Waiting.AddLast(new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+                var kept = _queues[target];
+                kept.Active += state.Active;
+                foreach (var slot in state.Slots)
+                    slot.State = kept;
+                kept.Slots.UnionWith(state.Slots);
+                while (state.Waiting.First is { } node)
+                {
+                    state.Waiting.RemoveFirst();
+                    kept.Waiting.AddLast(node);
+                }
+            }
+        }
+    }
+
+    /// <summary>Waits for a slot. When it throws, no slot was taken.</summary>
+    public async Task<Slot> AcquireAsync(string queue, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        LinkedListNode<TaskCompletionSource<Slot>> node;
+        lock (_lock)
+        {
+            var state = Get(queue);
+            if (state.Active < state.Limit && state.Waiting.Count == 0)
+                return Take(state);
+
+            node = state.Waiting.AddLast(new TaskCompletionSource<Slot>(TaskCreationOptions.RunContinuationsAsynchronously));
         }
 
         await using (ct.Register(() =>
@@ -58,22 +91,24 @@ public sealed class DownloadSlots
                 // Already granted: the caller owns the slot and notices the cancellation itself.
                 if (node.List is null)
                     return;
-                state.Waiting.Remove(node);
+                node.List.Remove(node);
             }
 
             node.Value.TrySetCanceled(ct);
         }))
         {
-            await node.Value.Task;
+            return await node.Value.Task;
         }
     }
 
-    public void Release(string queue)
+    public void Release(Slot slot)
     {
         lock (_lock)
         {
-            var state = Get(queue);
-            state.Active = Math.Max(0, state.Active - 1);
+            var state = slot.State;
+            if (!state.Slots.Remove(slot))
+                return;
+            state.Active--;
             Pump(state);
         }
     }
@@ -85,13 +120,20 @@ public sealed class DownloadSlots
         return state;
     }
 
+    private static Slot Take(QueueState state)
+    {
+        var slot = new Slot { State = state };
+        state.Slots.Add(slot);
+        state.Active++;
+        return slot;
+    }
+
     private static void Pump(QueueState state)
     {
         while (state.Active < state.Limit && state.Waiting.First is { } next)
         {
             state.Waiting.RemoveFirst();
-            state.Active++;
-            next.Value.TrySetResult();
+            next.Value.TrySetResult(Take(state));
         }
     }
 }

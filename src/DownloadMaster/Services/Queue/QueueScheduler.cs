@@ -14,6 +14,7 @@ public sealed class QueueScheduler
     private readonly Action<DownloadItem> _resume;
     private readonly Func<IEnumerable<DownloadItem>> _items;
     private readonly Func<DateTime> _clock;
+    private readonly Func<DownloadItem, bool>? _withdraw;
     private readonly List<DownloadItem> _held = [];
     private QueueSchedule _schedule = QueueSchedule.Disabled;
     private bool? _wasActive;
@@ -23,8 +24,10 @@ public sealed class QueueScheduler
         Action<DownloadItem> pause,
         Action<DownloadItem> resume,
         Func<IEnumerable<DownloadItem>> items,
-        Func<DateTime>? clock = null)
+        Func<DateTime>? clock = null,
+        Func<DownloadItem, bool>? withdraw = null)
     {
+        _withdraw = withdraw;
         _start = start;
         _pause = pause;
         _resume = resume;
@@ -113,8 +116,16 @@ public sealed class QueueScheduler
 
         // Only pause on the transition into the closed window, so a user who resumes a download
         // by hand during the night is not paused again every tick.
-        if (previous == true)
+        // The first look counts too: a renamed queue may already have running downloads.
+        if (previous != false)
         {
+            // Downloads still waiting for a free slot must not start in the closed window.
+            foreach (var item in _items().Where(i => i.Status == DownloadStatus.Queued && !_held.Contains(i)).ToList())
+            {
+                if (_withdraw?.Invoke(item) == true)
+                    _held.Add(item);
+            }
+
             foreach (var item in _items().Where(i => i.CanPause).ToList())
             {
                 _pause(item);

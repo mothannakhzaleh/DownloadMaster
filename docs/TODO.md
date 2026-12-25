@@ -25,7 +25,7 @@ Done items are removed; see the git history and README for what already ships.
 - Instagram and Facebook button: the data of real Facebook reels, photo posts and photo stories was checked in a
   logged-in browser (December 2026). Still to try there: Facebook video stories and albums, everything on Instagram,
   and the button itself on both sites.
-- Publish 2.4.1 (see the risk note in chrome-web-store.md) to the Chrome Web Store (new screenshots: the popup changed) and to Edge Add-ons.
+- Publish 2.4.2 (see the risk note in chrome-web-store.md) to the Chrome Web Store (new screenshots: the popup changed) and to Edge Add-ons.
 - Try the Firefox build in Firefox, then submit it to addons.mozilla.org; check the data-collection entries of its
   manifest against Mozilla's policy first.
 - Subtitles, and pause / resume, for HLS / DASH downloads in browser mode.

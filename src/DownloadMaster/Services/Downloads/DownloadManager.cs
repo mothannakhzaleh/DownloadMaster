@@ -55,6 +55,11 @@ public sealed class DownloadManager
     public void ApplyQueueSettings()
     {
         var settings = _settings.Current;
+        // Before the limits: running downloads of a renamed queue count there, those of a deleted one in Main.
+        _slots.Remap(name => name.Length == 0
+            ? DownloadQueue.Main
+            : settings.Queues.FirstOrDefault(q => string.Equals(q.RenamedFrom ?? q.Name, name, StringComparison.OrdinalIgnoreCase))?.Name
+              ?? DownloadQueue.Main);
         _slots.SetLimit(DownloadQueue.Main, Math.Clamp(settings.MaxConcurrentDownloads, 1, 5));
         foreach (var queue in settings.Queues)
         {
@@ -249,7 +254,8 @@ public sealed class DownloadManager
 
     private async Task ProcessItemAsync(DownloadItem item, CancellationTokenSource linked, Task? previous)
     {
-        string? slot = null;
+        DownloadSlots.Slot? slot = null;
+        var restarts = false; // another attempt follows and still needs the login file
         try
         {
             if (previous is not null)
@@ -259,8 +265,7 @@ public sealed class DownloadManager
             try
             {
                 var queue = QueueOf(item);
-                await _slots.AcquireAsync(queue, linked.Token);
-                slot = queue;
+                slot = await _slots.AcquireAsync(queue, linked.Token);
             }
             finally
             {
@@ -345,11 +350,12 @@ public sealed class DownloadManager
                 && !string.IsNullOrWhiteSpace(item.OutputPath) && File.Exists(item.OutputPath))
                 _ = Task.Run(() => ScanQuietlyAsync(item, item.OutputPath));
         }
-        catch (Exception ex) when (ex is OperationCanceledException || linked.IsCancellationRequested)
+        catch (Exception) when (linked.IsCancellationRequested)
         {
             // A retry may already be queued behind this attempt: its status is not ours to change.
             var superseded = _tokens.TryGetValue(item.Id, out var owner) && !ReferenceEquals(owner, linked);
-            if (!_withdrawn.TryRemove(item.Id, out _) && !superseded && item.Status != DownloadStatus.Cancelled)
+            restarts = _withdrawn.TryRemove(item.Id, out _) || superseded;
+            if (!restarts && item.Status != DownloadStatus.Cancelled)
             {
                 item.Status = DownloadStatus.Cancelled;
                 item.StatusText = "Cancelled";
@@ -364,7 +370,8 @@ public sealed class DownloadManager
         }
         finally
         {
-            CleanupInstagramCookies(item);
+            if (!restarts)
+                CleanupInstagramCookies(item);
             if (slot is not null)
                 _pauseRegistry.Unregister(item.Id);
             // Not in the table any more = Cancel() has it and may be about to call Cancel on it.
@@ -392,9 +399,9 @@ public sealed class DownloadManager
                 item.StatusText = "Completed";
                 return;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                throw;
+                throw; // a timeout is not a cancellation: it is retried below
             }
             catch (DownloadLinkExpiredException ex)
             {

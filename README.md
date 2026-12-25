@@ -204,7 +204,8 @@ docker logs downloadmaster                                                      
 
 `/data` holds the settings, pairing token, certificate and list; `/downloads` the files. The program runs as user id
 1654; a host folder mounted instead of a volume must be writable for it (or add `--user "$(id -u):$(id -g)"`).
-Rebuild with `--pull --no-cache` now and then to get the current yt-dlp.
+Behind a reverse proxy on the same computer every visitor looks local: let the proxy speak HTTPS to the server and
+keep the pairing link private. Rebuild with `--pull --no-cache` now and then to get the current yt-dlp.
 
 ### Requirements
 
