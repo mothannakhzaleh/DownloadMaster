@@ -245,6 +245,7 @@ async function init() {
 
   $('interceptEnabled').checked = settings.interceptEnabled;
   $('videoButton').checked = settings.videoButton;
+  $('socialButton').checked = settings.socialButton;
   $('minSizeMB').value = settings.minSizeMB;
 
   $('nativeBridge').addEventListener('change', async (event) => {
@@ -277,6 +278,7 @@ async function init() {
 
   $('interceptEnabled').addEventListener('change', (e) => chrome.storage.local.set({ interceptEnabled: e.target.checked }));
   $('videoButton').addEventListener('change', (e) => chrome.storage.local.set({ videoButton: e.target.checked }));
+  $('socialButton').addEventListener('change', (e) => chrome.storage.local.set({ socialButton: e.target.checked }));
   $('minSizeMB').addEventListener('change', (e) => {
     const value = Math.max(0, Number(e.target.value) || 0);
     chrome.storage.local.set({ minSizeMB: value });

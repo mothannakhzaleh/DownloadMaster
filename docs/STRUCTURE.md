@@ -21,6 +21,7 @@ VideoDownloader/
 │       ├── manifest.json · background.js · content.js · overlay.css
 │       ├── lib/                     # Browser-mode downloads: HLS / DASH parsers, transfer, AES-128, MP4 joining
 │       ├── downloader/              # The tab that downloads HLS / DASH without the app
+│       ├── social*.js               # Download button on Instagram and Facebook
 │       ├── popup/                   # Extension popup (status, toggles, streams in this tab)
 │       └── icons/
 ├── tests/

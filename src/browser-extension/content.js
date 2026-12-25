@@ -30,19 +30,23 @@
   const MIN_HEIGHT = 140;
   const HIDE_DELAY_MS = 1800;
   const badges = new Map(); // video element -> badge
-  let enabled = true;
+  let enabled = false;
 
-  chrome.storage.local.get({ videoButton: true }).then((s) => {
-    enabled = s.videoButton;
-    scan();
-  });
+  // Instagram and Facebook have their own button (social.js), which knows the posts.
+  const SETTINGS = { videoButton: true, socialButton: true };
+  const socialPage = window === window.top && /^(www|web)\.(instagram|facebook)\.com$/i.test(location.hostname);
 
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.videoButton) {
-      enabled = changes.videoButton.newValue ?? true;
+  function readSettings() {
+    chrome.storage.local.get(SETTINGS).then((s) => {
+      enabled = s.videoButton && !(socialPage && s.socialButton);
       if (!enabled) removeAll();
       scan();
-    }
+    });
+  }
+  readSettings();
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes.videoButton || changes.socialButton)) readSettings();
   });
 
   function removeAll() {

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "DownloadMaster",
   "short_name": "DownloadMaster",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Download files, videos and HLS or DASH streams in your browser, or hand them to the free DownloadMaster desktop app.",
   "homepage_url": "https://github.com/mothannakhzaleh/DownloadMaster",
   "minimum_chrome_version": "116",
@@ -30,7 +30,9 @@
       ],
       "js": [
         "instagram-parse.js",
-        "instagram-hook.js"
+        "instagram-hook.js",
+        "social-parse.js",
+        "social-hook.js"
       ],
       "run_at": "document_start",
       "world": "MAIN"
@@ -43,6 +45,30 @@
         "instagram.js"
       ],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.facebook.com/*",
+        "https://web.facebook.com/*"
+      ],
+      "js": [
+        "social-parse.js",
+        "social-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.instagram.com/*",
+        "https://www.facebook.com/*",
+        "https://web.facebook.com/*"
+      ],
+      "js": [
+        "social-parse.js",
+        "social.js"
+      ],
+      "run_at": "document_idle"
     },
     {
       "matches": [

@@ -6,6 +6,8 @@ Downloads files, videos and HLS / DASH streams in your browser. The DownloadMast
 
 - **Video button.** Hover a video on any page and a **Download** button appears in its top-right corner, with the
   files and streams found on that page.
+- **Instagram and Facebook button.** Hover a photo, video, reel or story: download the one you see in the largest size
+  the page has loaded, the whole post, or every story loaded so far. Facebook videos offer HD and SD. See below.
 - **Popup.** Lists the videos of the current tab with quality, length and size, takes a pasted file, `.m3u8` or
   `.mpd` link, and shows your downloads with pause, resume, cancel and show in folder. Downloads belong to the
   browser: the popup shows the active ones and up to five recent ones. Resume depends on browser and server support.
@@ -25,8 +27,8 @@ What comes out:
 
 Limits: streams with DRM (Widevine, PlayReady, FairPlay, SAMPLE-AES) and live streams are refused. Subtitles are not
 saved. Streams from private windows are refused too, because extension tabs open in a normal window without that
-window's logins. Pages such as YouTube need the desktop app; the extension has no page extraction and ignores the
-media hosts of YouTube, Facebook and Instagram. The file is built in the browser's private storage before it is
+window's logins. Pages such as YouTube need the desktop app; the extension has no general page extraction
+and its stream list ignores the media hosts of YouTube, Facebook and Instagram. The file is built in the browser's private storage before it is
 saved, which briefly needs up to twice its size on disk.
 
 ## With the desktop app
@@ -67,10 +69,23 @@ The extension icon turns colored when the app is connected.
 | `popup/` | The popup |
 | `downloader/` | The tab that downloads a stream; it runs in a page because browsers stop background workers |
 | `lib/` | Playlist and manifest parsers, transfer, MP4 joining, temporary storage: no dependencies |
-| `instagram*.js` | Reading Instagram for the app, see below |
+| `social*.js` | The Instagram and Facebook button, see below |
+| `instagram*.js` | Reading Instagram for the app, see below; `instagram-parse.js` also serves the button |
 
 `node scripts/build-extension.mjs [--version 1.2.3] [--out folder]` writes the Chrome and Firefox builds;
 `node --test tests/extension/*.test.js` runs the tests (`media.test.js` needs the bundled FFmpeg).
+
+## How the Instagram and Facebook button works
+
+`social-hook.js` runs in the page's own world and reads the photo and video addresses out of the responses the page
+loads anyway (`social-parse.js`, `instagram-parse.js`). It makes no requests of its own. `social.js` keeps the list in
+that tab, matches it to the picture or video under the pointer (post link, id, or the picture's file name) and shows the
+menu. A click sends the chosen addresses to `background.js`, which accepts only `*.cdninstagram.com` and `*.fbcdn.net`
+and starts normal browser downloads.
+
+Only what your login can see and the page has loaded can be saved. Says *Not loaded yet*? Open the post itself or play
+the video. Both sites change their pages now and then, which can break the button until the extension is updated. Turn
+it off with **Show button on Instagram and Facebook** in the popup.
 
 ## How it talks to the app
 

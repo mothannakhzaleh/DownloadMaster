@@ -14,8 +14,9 @@
 - Fixed: cancelled videos kept downloading in the background, cancelled waiting downloads started anyway, changing
   "Max concurrent downloads" needed a restart, parallel video downloads could open the wrong file
 
-#### Browser extension 2.3.0
+#### Browser extension 2.4.0
 
+- Download button on Instagram and Facebook photos, videos, reels and stories, no app needed
 - Downloads HLS and DASH videos without the desktop app: choose the quality, get one `.mp4`
 - Right-click menu, a Firefox build, and an optional native helper when `127.0.0.1` is blocked
 - Fixed: lost or stale video entries, downloads left paused when the browser stopped the extension mid hand-over

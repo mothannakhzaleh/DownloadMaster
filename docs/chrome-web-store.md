@@ -11,11 +11,11 @@ folder, so that `manifest.json` is at the zip root, for example in PowerShell 7:
 
 ```
 New-Item -ItemType Directory -Force ship/chrome-web-store
-Compress-Archive -Force -Path ship/extension/chrome/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.3.0.zip
-Compress-Archive -Force -Path ship/extension/firefox/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.3.0-firefox.zip
+Compress-Archive -Force -Path ship/extension/chrome/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.4.0.zip
+Compress-Archive -Force -Path ship/extension/firefox/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.4.0-firefox.zip
 ```
 
-Each new upload needs a higher `version` in `src/browser-extension/manifest.json`, or pass `--version 2.3.1`.
+Each new upload needs a higher `version` in `src/browser-extension/manifest.json`, or pass `--version 2.4.1`.
 
 **2.3.0 for existing Chrome users:** the two new required permissions have no warning of their own, so the update
 installs without a prompt and the extension is not disabled. `nativeMessaging` is optional and asked for only when
@@ -39,6 +39,7 @@ Download files, videos and HLS or DASH streams in your browser, or hand them to 
 > • HLS and DASH streams: choose the quality and audio track, watch the progress, retry failed parts. Video and
 >   audio are joined into one MP4 where the format allows it.
 > • Right-click a link, image, video or audio to download it.
+> • On social pages, save the photo, video or story you are looking at.
 > • Pause, resume and cancel your downloads from the popup.
 >
 > With the free DownloadMaster desktop app (Windows, macOS, Linux):
@@ -78,7 +79,7 @@ app on the same computer.
 | `declarativeNetRequestWithHostAccess` (new) | Set the Referer header on the extension's own requests while it reads or downloads a stream the user found on a page, because many media servers answer only requests that name the site the video is on. The rules are temporary session rules limited to requests started by the extension in that one tab or popup, send only the site's origin, and are removed afterwards. No page's own requests are changed or blocked. |
 | `nativeMessaging` (new, optional) | Requested only when the user turns on "Connect through the native helper" in the popup: talks to the DownloadMaster app on the same computer when the local address is blocked, and starts the app when the user clicks "Start DownloadMaster". |
 | Host permission `<all_urls>` | Show the Download button on video players, detect streams, fetch the parts of a stream the user downloads (they are often on another host than the page), and read that site's cookies for the download. Downloads and videos can come from any website, so the access cannot be limited to a fixed list. |
-| Content scripts on instagram.com (including one in the page's own world) | Only when the desktop app opens an Instagram profile or post with its one-time code: read the media Instagram's page loads (file addresses, thumbnails, dates) and send that list to the local app, which downloads the files the user picks. Nothing is read otherwise. |
+| Content scripts on instagram.com and facebook.com (including ones in the page's own world) | Show a Download button on the photo, video or story the user points at. To know its file address, read the media addresses out of the responses the page itself loads; they stay in that tab's memory, and a file is fetched only when the user clicks. The user can turn this off in the popup. On instagram.com also, only when the desktop app opens an Instagram profile or post with its one-time code: read the media Instagram's page loads (file addresses, thumbnails, dates) and send that list to the local app, which downloads the files the user picks. |
 
 **Remote code:** No, I am not using remote code. All scripts are in the package; playlists and manifests are parsed as
 data.
@@ -86,7 +87,7 @@ data.
 **Data usage** — tick:
 - **Authentication information** (cookies, sent only to the local app)
 - **Web history** (the page/download address the user chooses to send)
-- **Website content** (detected video stream addresses; the Instagram media list the app asked for)
+- **Website content** (detected video stream addresses; photo and video addresses on Instagram and Facebook pages; the Instagram media list the app asked for)
 
 Then tick all three certifications (not sold, not used for unrelated purposes, not used for
 creditworthiness).
@@ -102,8 +103,10 @@ icon and choose Download next to the stream; pick a quality in the tab that open
 and choose Download with DownloadMaster. The optional desktop app is at
 https://github.com/mothannakhzaleh/DownloadMaster/releases/latest; while it runs, the popup shows Connected."
 
-Browser mode does not extract videos from YouTube or other sites' pages and ignores the media hosts of YouTube,
-Facebook and Instagram; DRM-protected streams are refused. Keep the listing free of claims about such sites. Broad
+Browser mode does not extract videos from YouTube, which the store does not allow; DRM-protected streams are refused.
+2.4.0 adds a download button on Instagram and Facebook. **Risk:** both sites' terms restrict saving content, and a
+reviewer or a complaint from the site can lead to a rejection or takedown. Don't use their names or logos in the
+title, icon or screenshots. To be on the safe side, publish 2.3.0 first and 2.4.0 as a later update. Broad
 host permissions plus `cookies` usually means an in-depth review (days to weeks).
 
 ## Firefox (addons.mozilla.org)

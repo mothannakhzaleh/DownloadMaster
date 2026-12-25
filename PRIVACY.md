@@ -18,8 +18,9 @@ It has no servers of its own.
 | Download address, file name, size, type, referring page, browser user agent | You start a download that DownloadMaster takes over, or send a video to the app | The DownloadMaster app on your computer (`http://127.0.0.1:45780`, or the native helper described below) |
 | Cookies for the site of that download or video | Same as above, so downloads that need your login keep working | The DownloadMaster app on your computer |
 | instagram.com cookies | Only when you click **Sync from browser** in the DownloadMaster app and it opens the Instagram sync tab | The DownloadMaster app on your computer |
-| Instagram posts, reels, stories and highlights of one account or post (addresses of the photo/video files, thumbnails, dates, the account name) | Only when you click **Fetch** or **Download** in the DownloadMaster app's Instagram tab and it opens that profile or post with its own one-time code; the extension reads what Instagram's page loads in that tab and nothing else | The DownloadMaster app on your computer |
+| Instagram posts, reels, stories and highlights of one account or post (addresses of the photo/video files, thumbnails, dates, the account name) | Only when you click **Fetch** or **Download** in the DownloadMaster app's Instagram tab and it opens that profile or post with its own one-time code; the extension passes on what Instagram's page loads in that tab and nothing else | The DownloadMaster app on your computer |
 | Addresses of video streams on the page you are viewing | While a page plays video, to list them under the video button | Kept in the browser's session storage for that tab until you leave the page or close the browser; used only when you open the popup or choose one |
+| Addresses of photos and videos that Instagram or Facebook pages load while you browse them, with the account name and post number | While the Instagram and Facebook button is on (it can be turned off in the popup), to offer the picture or video you point at | Kept in the memory of that tab only, gone when you leave the page. Nothing is sent anywhere; when you choose a download, your browser fetches the file from the site's own media server |
 | Your extension settings | When you change them in the popup | The browser's local extension storage |
 
 ## The native helper (optional, off by default)
@@ -37,8 +38,8 @@ the switch off removes the permission.
 - It does not load or run code from the internet.
 - It does not get around copy protection: streams protected by DRM are refused.
 - It hands nothing to the app from private (incognito) windows unless you choose it there.
-- It reads nothing on instagram.com unless the DownloadMaster app asked for that profile or post,
-  and it stops when the app does not recognise the request.
+- It passes nothing it reads on instagram.com or facebook.com to the app unless the app asked for that profile or
+  post, or you choose to send a post to the app. It stops when the app does not recognise the request.
 
 ## Good to know
 
@@ -48,7 +49,7 @@ may therefore show you as a viewer of those stories.
 
 ## Your control
 
-- Turn off download catching or the video button in the extension popup.
+- Turn off download catching, the video button, or the Instagram and Facebook button in the extension popup.
 - Close the DownloadMaster app: the extension then sends it nothing, and the browser does the downloads.
 - Remove the extension at any time from your browser's extensions page.
 

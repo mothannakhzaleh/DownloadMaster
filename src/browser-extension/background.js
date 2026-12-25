@@ -8,7 +8,7 @@
 const API = 'http://127.0.0.1:45780/api/v1';
 const NATIVE_HOST = 'com.downloadmaster.bridge';
 const NATIVE_MAX_BYTES = 1024 * 1024; // the host refuses anything larger
-const DEFAULTS = { interceptEnabled: true, videoButton: true, minSizeMB: 1, nativeBridge: false };
+const DEFAULTS = { interceptEnabled: true, videoButton: true, socialButton: true, minSizeMB: 1, nativeBridge: false };
 const MIN_DIRECT_MEDIA_BYTES = 2 * 1024 * 1024;
 const MAX_STREAMS_PER_TAB = 25;
 // Sites whose video requests are useless on their own; the "whole page" option (yt-dlp) handles them.
@@ -430,6 +430,42 @@ async function openDownloader(stream, tab, pageUrl, pageTitle) {
   return { ok: true, browser: true, downloader: true };
 }
 
+// Photos and videos picked with the Instagram / Facebook button (social.js).
+const isSocialHost = (host) => /(^|\.)(instagram|facebook)\.com$/i.test(host || '');
+const SOCIAL_MEDIA_HOST = /(^|\.)(cdninstagram\.com|fbcdn\.net)$/i;
+
+async function saveMedia(files, tab) {
+  let host = '';
+  try { host = new URL(tab?.url).hostname; } catch {}
+  if (!isSocialHost(host)) throw new Error('Not an Instagram or Facebook tab.');
+
+  // Names and addresses come through the page: only its media servers, only plain names.
+  const wanted = (Array.isArray(files) ? files : []).slice(0, 100).flatMap((file) => {
+    try {
+      const url = new URL(file.url);
+      if (url.protocol !== 'https:' || url.port || url.username || url.password || !SOCIAL_MEDIA_HOST.test(url.hostname)) return [];
+      const name = String(file.name || '');
+      return [{ url: url.href, name: /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,180}\.(jpe?g|png|webp|gif|heic|mp4|mov|webm)$/u.test(name) ? name : '' }];
+    } catch {
+      return [];
+    }
+  });
+  if (!wanted.length) throw new Error('Nothing to download here.');
+
+  let count = 0;
+  let problem = null;
+  for (const { url, name } of wanted) {
+    try {
+      await chrome.downloads.download({ url, ...(name ? { filename: name } : {}), conflictAction: 'uniquify' });
+      count++;
+    } catch (error) {
+      problem = error;
+    }
+  }
+  if (!count) throw problem;
+  return { ok: true, browser: true, count };
+}
+
 async function sendStream(tab, stream, pageUrl, pageTitle) {
   const referrer = pageUrl || tab?.url || '';
   return post('/media-stream', {
@@ -659,6 +695,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await sendStream(tab, stream, message.pageUrl, message.pageTitle);
         return { ok: true };
       }
+      case 'saveMedia':
+        return saveMedia(message.files, sender.tab);
       case 'sendPage':
         if (!(await getStatus(true))) throw new Error('DownloadMaster is not running.');
         await sendPage(tab, message.pageUrl, message.pageTitle);

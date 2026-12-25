@@ -49,6 +49,7 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 - **Download button on videos** — hover a video to send the page (yt-dlp, best quality) or a detected **HLS / DASH / MP4** stream
 - **Refresh download address** — if a link expired, start it again in the browser and the app continues the old `.part` file
 - **Works without the desktop app**: direct files, and **HLS / DASH** videos with a quality choice, parallel parts and AES-128, joined into one `.mp4` (or `.ts`) in the browser. DRM-protected and live streams are refused; downloading a whole page (yt-dlp) needs the app
+- **Instagram and Facebook button** (no app needed): hover a photo, video, reel or story to save it in the largest loaded size, the whole post, or all loaded stories
 - **Right-click** a link, video, audio or image → *Download with DownloadMaster*
 - **Firefox** build (new, not yet tried in Firefox itself)
 - **Install from the app**: tray menu or Settings → *Browser extension…* (see [src/browser-extension/README.md](src/browser-extension/README.md))
