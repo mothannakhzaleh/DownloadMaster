@@ -14,7 +14,9 @@ VideoDownloader/
 │   ├── ci.yml                       # Build + tests on Windows / Linux / macOS, extension check
 │   ├── release.yml                  # Tag v* → GitHub Release; push to master → "nightly" release
 │   ├── chrome-web-store.yml         # Tagged release → upload the extension to the store (needs a key, see docs)
+│   ├── retry-missing-runners.yml    # Repeats jobs GitHub had no free machine for (mostly macOS)
 │   └── promote-nightly.yml          # Green nightly (CI + Release passed) → latest release
+├── .github/actions/package/         # Packaging steps shared by release.yml (both macOS packages use one machine)
 ├── src/
 │   ├── DownloadMaster/              # The app (see below)
 │   ├── DownloadMaster.Cli/          # downloadmaster-cli: get / add / serve / list / pause / resume / cancel / native-host (links the app's UI-free sources)

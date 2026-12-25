@@ -9,6 +9,13 @@ on:
     workflows: [CI, Release]
     types: [completed]
     branches: [master]
+  # Started by retry-missing-runners.yml: a run it repeated does not start other workflows.
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Commit whose nightly should be promoted'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -20,16 +27,19 @@ concurrency:
 
 jobs:
   promote:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
       - name: Mark the nightly as the latest release
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          SHA: ${{ inputs.sha || github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::not a commit id"; exit 1; }
           passed() {
             gh run list --repo "$REPO" --workflow "$1" --commit "$SHA" --json conclusion \
               --jq '[.[] | select(.conclusion == "success")] | length'
