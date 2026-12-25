@@ -821,12 +821,13 @@ await Run("get continues a killed download; --restart and changed files", async 
     long SavedBytes() => FileDownloadStateStore.FindStates(files.Url(path)).Select(x => x.Segments.Sum(g => g.Downloaded)).DefaultIfEmpty(0).Max();
 
     await Interrupt();
-    var before = files.BytesSent;
+    var saved = SavedRanges(path);
+    var before = files.Log.Count;
     var (code, stdout, stderr) = await RunCli(["get", files.Url(path), "-o", outDir]);
     var target = Path.Combine(outDir, "resume.bin");
     Check(code == 0 && stderr.Contains("Continuing resume.bin"), $"exit {code}: {stderr}");
     Check(stdout.Trim() == target && Sha(File.ReadAllBytes(target)) == Sha(data), "content matches");
-    Check(files.BytesSent - before < data.Length - 512 * 1024, $"only the rest was fetched ({files.BytesSent - before} of {data.Length})");
+    CheckOnlyRestRequested(path, saved, before);
     Check(!Directory.GetFiles(outDir, "*.part").Any(), "no .part left");
 
     File.Delete(target);
@@ -841,7 +842,8 @@ await Run("get continues a killed download; --restart and changed files", async 
 
 await Run("serve: pause, resume, cancel, and the queue survives a kill", async () =>
 {
-    files.Throttle = (p, _) => p.StartsWith("/srv/") ? 200 * 1024 : 0;
+    // Per connection (8 of them): about 15 s per file, so nothing finishes before it is paused, cancelled or killed.
+    files.Throttle = (p, _) => p.StartsWith("/srv/") ? 25 * 1024 : 0;
     var data = MakeData(3 * 1024 * 1024, seed: 32);
     foreach (var name in new[] { "a", "b", "c" })
         files.Files[$"/srv/{name}.bin"] = data;
@@ -881,12 +883,13 @@ await Run("serve: pause, resume, cancel, and the queue survives a kill", async (
         server.Dispose();
 
         files.Throttle = (_, _) => 0;
-        var before = files.BytesSent;
+        var saved = SavedRanges("/srv/a.bin");
+        var before = files.Log.Count;
         server = StartCli(serve);
         await UntilAsync(async () => (await List()).Any(d => d.Status == "Completed"), 20);
         Check((await List()).Count == 3, "all three are back");
         Check((await Row("a")).Status == "Completed" && Sha(File.ReadAllBytes(Path.Combine(serveDir, "a.bin"))) == Sha(data), "the running one finished");
-        Check(files.BytesSent - before < data.Length, $"from where it stopped ({files.BytesSent - before})");
+        CheckOnlyRestRequested("/srv/a.bin", saved, before);
         Check((await Row("b")).Status == "Paused" && (await Row("c")).Status == "Cancelled", "paused and cancelled stay so");
         Check((await RunCli(["resume", b[..8], .. to])).Code == 0, "resume the restored one");
         await UntilAsync(async () => (await Row("b")).Status == "Completed", 15);
@@ -950,6 +953,20 @@ static void ExpectUsage(string[] args, string what)
     s.Current.FileDownloadConnections = 2;
     s.Current.SpeedLimitKbps = 0;
     return (new DownloadManager(s) { ComputeChecksums = false }, s);
+}
+
+// Byte ranges of a link that are safely on disk according to the resume state.
+List<(long From, long To)> SavedRanges(string path) =>
+    FileDownloadStateStore.FindStates(files.Url(path)).First().Segments
+        .Where(g => g.Downloaded > 0).Select(g => (g.Start, g.Start + g.Downloaded)).ToList();
+
+// Judged by the ranges asked for: bytes the server wrote also include what died in socket buffers.
+void CheckOnlyRestRequested(string path, List<(long From, long To)> saved, int logStart)
+{
+    var requests = files.Log.Skip(logStart).Where(r => r.Path == path).ToList();
+    Check(saved.Count > 0 && requests.Count > 0, $"{saved.Count} saved ranges, {requests.Count} requests");
+    var again = requests.Where(r => saved.Any(s => (r.RangeStart ?? 0) < s.To && (r.RangeEnd ?? long.MaxValue) >= s.From)).ToList();
+    Check(again.Count == 0, $"saved bytes were requested again: {string.Join(", ", again.Select(r => $"{r.RangeStart}-{r.RangeEnd}"))}");
 }
 
 DownloadItem FileItem(string path) =>
