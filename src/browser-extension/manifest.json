@@ -2,15 +2,20 @@
   "manifest_version": 3,
   "name": "DownloadMaster",
   "short_name": "DownloadMaster",
-  "version": "2.2.0",
-  "description": "Download files and direct media in your browser, or send downloads and video streams to the DownloadMaster desktop app.",
+  "version": "2.3.0",
+  "description": "Download files, videos and HLS or DASH streams in your browser, or hand them to the free DownloadMaster desktop app.",
   "homepage_url": "https://github.com/mothannakhzaleh/DownloadMaster",
   "minimum_chrome_version": "116",
   "permissions": [
     "downloads",
     "cookies",
     "webRequest",
-    "storage"
+    "storage",
+    "contextMenus",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "optional_permissions": [
+    "nativeMessaging"
   ],
   "host_permissions": [
     "<all_urls>"

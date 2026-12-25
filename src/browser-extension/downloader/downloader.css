@@ -1,0 +1,22 @@
+/* The downloader tab. Colours and controls come from popup.css. */
+body { width: auto; padding: 40px 16px; }
+main { max-width: 620px; margin: 0 auto; }
+h1 { font-size: 18px; overflow-wrap: anywhere; }
+.card { padding: 16px; }
+.row { padding: 6px 0; }
+select {
+  flex: 0 1 360px; min-width: 0; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--elevated); color: var(--text); font: inherit;
+}
+#facts { margin: 6px 0 12px; }
+#numbers { margin: 8px 0 12px; font-variant-numeric: tabular-nums; }
+#bar { height: 10px; }
+#state { margin: 0; }
+#work:not([hidden]) + #state, #options:not([hidden]) ~ #state { margin-top: 12px; }
+#state.ok { color: var(--ok); }
+#state.bad { color: var(--bad); }
+#again { margin-top: 12px; }
+#notes li { display: block; }
+.notice { border: 1px solid var(--bad); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+.notice p { margin: 0 0 8px; }
+[hidden] { display: none !important; }

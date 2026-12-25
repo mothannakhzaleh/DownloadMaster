@@ -18,10 +18,10 @@ function setup(online = false, rejectPost = false) {
       getManifest: () => ({ version: '2.2.0' }),
       onInstalled: event, onStartup: event, onMessage: { addListener(fn) { message = fn; } }
     },
-    storage: { local: { get: async defaults => defaults } },
+    storage: { local: { get: async defaults => defaults }, session: { get: async () => ({}), set: noop, remove: noop } },
     action: { setIcon: noop, setTitle: noop },
     webRequest: { onHeadersReceived: event },
-    tabs: { onUpdated: event, onRemoved: event },
+    tabs: { onUpdated: event, onRemoved: event, create: async ({ url }) => { calls.push(url.split('#')[0]); } },
     cookies: { onChanged: event, getAll: async () => { calls.push('cookies'); return []; } },
     downloads: {
       onCreated: { addListener(fn) { created = fn; } },
@@ -38,7 +38,7 @@ function setup(online = false, rejectPost = false) {
     if (!online || (rejectPost && options.method === 'POST')) throw Error('offline');
     return { ok: true, json: async () => ({ app: 'DownloadMaster', interceptEnabled: true, fileTypes: ['mp4'] }) };
   }
-  vm.runInNewContext(worker, { chrome, fetch, URL, AbortController, AbortSignal,
+  vm.runInNewContext(worker, { chrome, fetch, URL, AbortController, AbortSignal, crypto,
     setTimeout: () => {}, clearTimeout() {}, navigator: { userAgent: 'test' } });
   return { calls, created, send: (data, sender = { url: popup }) => new Promise(resolve => message(data, sender, resolve)) };
 }
@@ -60,15 +60,24 @@ test('offline media falls back without sharing cookies, normal downloads continu
   assert.deepEqual(calls, ['status', 'status', url, 'status', url]);
 });
 
+test('streams open the downloader tab when the app is closed', async () => {
+  const { calls, send } = setup();
+  const page = 'chrome-extension://test/downloader/downloader.html';
+  for (const value of ['https://x/a.m3u8?v=1', 'https://x/b.mpd']) {
+    assert.equal((await send({ type: 'downloadLink', url: value })).downloader, true);
+  }
+  assert.equal((await send({ type: 'sendStream', stream: { type: 'hls', url } })).downloader, true);
+  assert.deepEqual(calls, [page, page, 'status', page]);
+});
+
 test('reject unsupported links, content-script manual requests and offline page extraction', async () => {
   const { calls, send } = setup();
-  for (const value of ['blob:https://example.org/foo', 'file:///abc', 'data:,x', 'invalid', 'https://x/a.m3u8?v=1', 'https://x/b.mpd']) {
+  for (const value of ['blob:https://example.org/foo', 'file:///abc', 'data:,x', 'invalid']) {
     assert.equal((await send({ type: 'downloadLink', url: value })).ok, false);
   }
   assert.equal((await send({ type: 'downloadLink', url }, { url })).ok, false);
   assert.equal((await send({ type: 'sendPage', pageUrl: url })).ok, false);
-  assert.equal((await send({ type: 'sendStream', stream: { type: 'hls', url } })).ok, false);
-  assert.deepEqual(calls, ['status', 'status']);
+  assert.deepEqual(calls, ['status']);
 });
 
 test('desktop handoff resumes original request on failure and removes only accepted downloads', async () => {

@@ -573,21 +573,12 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Package browser extension (Chrome / Edge)
+      - name: Package browser extension (Chrome / Edge and Firefox)
         run: |
-          stage=out/browser-extension
-          mkdir -p "$stage"
-          cp -R src/browser-extension/. "$stage/"
-          rm -f "$stage/README.md"
-          # Chrome only accepts numeric versions (resolved by the version job).
-          python3 - "$stage/manifest.json" "$EXT_VERSION" <<'PY'
-          import json, sys
-          path, version = sys.argv[1], sys.argv[2]
-          manifest = json.load(open(path))
-          manifest["version"] = version
-          json.dump(manifest, open(path, "w"), indent=2)
-          PY
-          (cd "$stage" && zip -q -r -X "../../dist/DownloadMaster-$TAG-browser-extension.zip" .)
+          # Browsers only accept numeric versions (resolved by the version job).
+          node scripts/build-extension.mjs --version "$EXT_VERSION" --out out/extension
+          (cd out/extension/chrome && zip -q -r -X "$GITHUB_WORKSPACE/dist/DownloadMaster-$TAG-browser-extension.zip" .)
+          (cd out/extension/firefox && zip -q -r -X "$GITHUB_WORKSPACE/dist/DownloadMaster-$TAG-browser-extension-firefox.zip" .)
           ls -la dist
 
       - name: Checksums
@@ -621,7 +612,8 @@ jobs:
               echo "| macOS Intel | \`DownloadMaster-nightly-osx-x64.dmg\` or \`.zip\` |"
               echo "| Linux x64 — Debian / Ubuntu | \`DownloadMaster-nightly-linux-x64.deb\` |"
               echo "| Linux x64 — any distribution | \`DownloadMaster-nightly-linux-x64.tar.gz\` |"
-              echo "| Browser extension | \`DownloadMaster-nightly-browser-extension.zip\` (also bundled with the app) |"
+              echo "| Browser extension, Chrome / Edge | \`DownloadMaster-nightly-browser-extension.zip\` (also bundled with the app) |"
+              echo "| Browser extension, Firefox | \`DownloadMaster-nightly-browser-extension-firefox.zip\` |"
               echo
               echo "Standalone: each package includes yt-dlp, FFmpeg and the browser extension. Checksums: \`SHA256SUMS.txt\`."
             } > "$notes"

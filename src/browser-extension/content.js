@@ -39,7 +39,7 @@
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.videoButton) {
-      enabled = changes.videoButton.newValue;
+      enabled = changes.videoButton.newValue ?? true;
       if (!enabled) removeAll();
       scan();
     }
@@ -145,7 +145,7 @@
 
   function streamLabel(stream) {
     const kind = { hls: 'HLS stream', dash: 'DASH stream', video: 'Video file', audio: 'Audio file' }[stream.type] || stream.type;
-    return [kind, stream.quality, formatSize(stream.size)].filter(Boolean).join(' · ');
+    return [kind, stream.quality, formatSize(stream.size), stream.earlier && 'found earlier'].filter(Boolean).join(' · ');
   }
 
   async function openMenu(badge, video) {
@@ -197,15 +197,13 @@
       streams.unshift({ url: src, type: 'video' });
     }
     for (const stream of streams) {
-      if (['audio', 'video'].includes(stream.type)) {
-        add('Download in browser · ' + streamLabel(stream), shorten(stream.url), () =>
-          send(badge, { type: 'sendStream', stream, browser: true }));
-      }
+      add('Download in browser · ' + streamLabel(stream), shorten(stream.url), () =>
+        send(badge, { type: 'sendStream', stream, browser: true, pageUrl: location.href, pageTitle: document.title }));
       if (status) add('Send to app · ' + streamLabel(stream), shorten(stream.url), () =>
         send(badge, { type: 'sendStream', stream, pageUrl: location.href, pageTitle: document.title }));
     }
     if (!status && !badge.menu.children.length)
-      add('No direct file detected', 'Play the video or open DownloadMaster for page, HLS or DASH downloads.');
+      add('No video found yet', 'Play the video, then open this menu again.');
   }
 
   function shorten(url) {
@@ -222,7 +220,7 @@
     try {
       const response = await chrome.runtime.sendMessage(message);
       if (!response?.ok) throw new Error(response?.error || 'Download failed');
-      toast(badge, response.browser ? 'Started in browser' : 'Sent to DownloadMaster');
+      toast(badge, response.downloader ? 'Opened in a new tab' : response.browser ? 'Started in browser' : 'Sent to DownloadMaster');
     } catch (error) {
       toast(badge, String(error?.message || error), true);
     }
@@ -270,17 +268,26 @@
     }
   }, { passive: true, capture: true });
 
-  document.addEventListener('click', () => {
-    for (const badge of badges.values()) badge.menu.hidden = true;
+  document.addEventListener('click', (event) => {
+    for (const badge of badges.values()) {
+      if (event.target === badge.host || badge.menu.hidden) continue; // the button toggles its own menu
+      badge.menu.hidden = true;
+      scheduleHide(badge);
+    }
   }, true);
 
   addEventListener('scroll', refreshPositions, { passive: true, capture: true });
   addEventListener('resize', refreshPositions, { passive: true });
 
-  new MutationObserver(() => scan()).observe(document.documentElement, { childList: true, subtree: true });
+  // Busy pages change many times per second: look for new videos at most twice a second.
+  let scanTimer = 0;
+  new MutationObserver(() => {
+    scanTimer ||= setTimeout(() => { scanTimer = 0; scan(); }, 500);
+  }).observe(document.documentElement, { childList: true, subtree: true });
   setInterval(scan, 3000);
 
   chrome.runtime.onMessage.addListener((message) => {
     if (message?.type === 'streamsChanged') scan();
+    if (message?.type === 'notice' && window === window.top) syncNotice(message.text);
   });
 })();

@@ -133,6 +133,7 @@
   async function finish() {
     await send({ phase: 'done', done: true, partial: !!state.partial });
     await queue;
+    if (stopped) return; // the app refused the last batch: it does not have the list
     clear();
     notice('DownloadMaster has the list. You can close this tab or keep browsing.');
     if (state.target === 'profile' && !location.pathname.startsWith(`/${state.username}`)) {
@@ -174,6 +175,7 @@
       }
     }
 
+    if (stopped) return; // or the tab would go on to the stories nobody asked for
     state.highlights = found.slice(0, MAX_HIGHLIGHTS);
     state.phase = 'stories';
     go(`/stories/${state.username}/`);
@@ -193,6 +195,8 @@
         }
       }
     }
+    await queue;
+    if (stopped) return;
     for (const id of reelsSeen) if (id !== 'stories') state.doneHighlights.push(id);
     state.phase = 'highlights';
     nextHighlight();

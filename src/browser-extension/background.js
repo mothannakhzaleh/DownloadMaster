@@ -1,16 +1,22 @@
 // DownloadMaster browser extension — service worker.
 // 1. Hands browser downloads to the desktop app (with cookies, referrer and user agent).
-// 2. Sniffs HLS / DASH / MP4 streams per tab for the in-page "Download" button.
-// The app listens on 127.0.0.1:45780. If it isn't running, the browser keeps the download.
+// 2. Sniffs HLS / DASH / MP4 streams per tab for the in-page "Download" button and the popup.
+// 3. Without the app: files go to the browser's downloads, HLS / DASH to the downloader tab.
+// The app listens on 127.0.0.1:45780. If it isn't running, the browser keeps the download. When the user
+// turned the native helper on, the native messaging host is tried after the local address fails.
 
 const API = 'http://127.0.0.1:45780/api/v1';
-const DEFAULTS = { interceptEnabled: true, videoButton: true, minSizeMB: 1 };
+const NATIVE_HOST = 'com.downloadmaster.bridge';
+const NATIVE_MAX_BYTES = 1024 * 1024; // the host refuses anything larger
+const DEFAULTS = { interceptEnabled: true, videoButton: true, minSizeMB: 1, nativeBridge: false };
 const MIN_DIRECT_MEDIA_BYTES = 2 * 1024 * 1024;
 const MAX_STREAMS_PER_TAB = 25;
 // Sites whose video requests are useless on their own; the "whole page" option (yt-dlp) handles them.
 const IGNORED_MEDIA_HOSTS = [/\.googlevideo\.com$/i, /\.fbcdn\.net$/i, /\.cdninstagram\.com$/i];
 
 let statusCache = { at: 0, value: null };
+let transport = null;   // how the app last answered: 'http', 'native' or null
+let nativeProblem = ''; // 'missing' when the native host isn't registered
 
 // ---- helpers ---------------------------------------------------------------------------------
 
@@ -18,27 +24,84 @@ async function getSettings() {
   return { ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) };
 }
 
+async function httpStatus(path) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1200);
+  try {
+    const response = await fetch(`${API}${path}`, { signal: controller.signal, cache: 'no-store' });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null; // app not running, or the address is blocked
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** One command to the native messaging host: resolves to { id, status, body, error }. */
+let nativeId = 0;
+async function nativeRequest(message, timeoutMs = 10000) {
+  if (!chrome.runtime.sendNativeMessage) throw new Error('The native helper is not allowed yet. Turn it on again in the popup.');
+  const id = ++nativeId;
+  const request = { id, ...message };
+  if (new TextEncoder().encode(JSON.stringify(request)).length > NATIVE_MAX_BYTES) {
+    throw new Error('This is too large to send to DownloadMaster.');
+  }
+  let timer;
+  try {
+    const reply = await Promise.race([
+      chrome.runtime.sendNativeMessage(NATIVE_HOST, request),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The native helper did not answer.')), timeoutMs); })
+    ]);
+    nativeProblem = '';
+    if (reply?.id !== id) throw new Error('The native helper sent an unexpected answer.');
+    return reply;
+  } catch (error) {
+    // Chrome: "Specified native messaging host not found." / "Access to the ... host is forbidden."
+    // Firefox: "No such native application com.downloadmaster.bridge"
+    if (/host not found|forbidden|no such native application/i.test(String(error?.message))) nativeProblem = 'missing';
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function nativeStatus(path) {
+  if (!(await getSettings()).nativeBridge) return null;
+  try {
+    const reply = await nativeRequest({ method: 'GET', path }, 4000);
+    return reply.status === 200 ? reply.body : null;
+  } catch {
+    return null;
+  }
+}
+
 async function getStatus(force = false) {
   if (!force && Date.now() - statusCache.at < 4000) return statusCache.value;
 
-  let value = null;
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1200);
-    const version = encodeURIComponent(chrome.runtime.getManifest().version);
-    const response = await fetch(`${API}/status?ext=${version}`, { signal: controller.signal, cache: 'no-store' });
-    clearTimeout(timer);
-    if (response.ok) {
-      const json = await response.json();
-      if (json && json.app === 'DownloadMaster') value = json;
-    }
-  } catch {
-    // app not running
+  const path = `/status?ext=${encodeURIComponent(chrome.runtime.getManifest().version)}`;
+  const isApp = (json) => json?.app === 'DownloadMaster';
+  let value = await httpStatus(path);
+  let via = 'http';
+  if (!isApp(value)) {
+    value = await nativeStatus(path);
+    via = 'native';
   }
+  if (!isApp(value)) value = via = null;
 
+  transport = via;
   statusCache = { at: Date.now(), value };
   updateActionIcon(value);
   return value;
+}
+
+async function startApp() {
+  const reply = await nativeRequest({ method: 'START' }, 30000);
+  if (reply.status !== 200) throw new Error(reply.error || 'DownloadMaster could not be started.');
+  for (let i = 0; i < 15; i++) {
+    if (await getStatus(true)) return { ok: true };
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  throw new Error('DownloadMaster was started but does not answer yet.');
 }
 
 function updateActionIcon(status) {
@@ -56,18 +119,34 @@ function updateActionIcon(status) {
   }).catch(() => {});
 }
 
-async function cookieHeader(url) {
+/** Cookies the browser would send to this address. tab picks the right jar for private windows and containers. */
+async function cookieHeader(url, tab) {
   try {
-    const cookies = await chrome.cookies.getAll({ url });
+    const query = { url };
+    if (tab?.cookieStoreId) query.storeId = tab.cookieStoreId;
+    else if (tab?.incognito) {
+      const store = (await chrome.cookies.getAllCookieStores()).find((s) => s.tabIds.includes(tab.id));
+      if (!store) return '';
+      query.storeId = store.id;
+    }
+    const cookies = await chrome.cookies.getAll(query);
     return cookies.map((c) => `${c.name}=${c.value}`).join('; ');
   } catch {
     return '';
   }
 }
 
-async function post(path, body, signal) {
+async function post(path, body) {
+  // Use the way that answered last; never try both, or the app could get the same download twice.
+  if (!transport) await getStatus(true);
+  if (transport === 'native') {
+    const reply = await nativeRequest({ method: 'POST', path, body });
+    if (reply.status >= 200 && reply.status < 300) return reply.body || {};
+    throw new Error(reply.body?.error || reply.error
+      || (reply.status ? `DownloadMaster answered ${reply.status}` : 'DownloadMaster is not running.'));
+  }
   const response = await fetch(`${API}${path}`, {
-    signal,
+    signal: AbortSignal.timeout(10000),
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
@@ -82,6 +161,11 @@ async function post(path, body, signal) {
   }
   return response.json().catch(() => ({}));
 }
+
+const isHttp = (url) => /^https?:\/\//i.test(url || '');
+const isIgnoredHost = (url) => {
+  try { return IGNORED_MEDIA_HOSTS.some((re) => re.test(new URL(url).hostname)); } catch { return false; }
+};
 
 function fileNameFromUrl(url) {
   try {
@@ -108,6 +192,7 @@ chrome.downloads.onCreated.addListener(async (item) => {
   if (!/^https?:/i.test(url)) return;               // blob:, data:, file: stay in the browser
   if (item.byExtensionId === chrome.runtime.id) return; // never intercept our own downloads
   if (item.state && item.state !== 'in_progress') return;
+  if (item.incognito) return;                       // private downloads leave no trace in the app
 
   const settings = await getSettings();
   if (!settings.interceptEnabled) return;
@@ -123,6 +208,21 @@ chrome.downloads.onCreated.addListener(async (item) => {
   if (!typeMatch && !bigEnough) return;
   if (item.paused) return;
 
+  // The worker can be stopped at any moment: note what is paused so the next start can put it right.
+  const note = `handoff:${item.id}`;
+  handingOff.add(note);
+  try {
+    await chrome.storage.session.set({ [note]: 'offered' });
+    await handOff(item, { url, filename, size }, note);
+  } finally {
+    handingOff.delete(note);
+    await chrome.storage.session.remove(note).catch(() => {});
+  }
+});
+
+const handingOff = new Set();
+
+async function handOff(item, { url, filename, size }, note) {
   try {
     await chrome.downloads.pause(item.id);
   } catch {
@@ -141,14 +241,31 @@ chrome.downloads.onCreated.addListener(async (item) => {
   };
 
   try {
-    await post('/download', payload, AbortSignal.timeout(10000));
+    await post('/download', payload);
   } catch {
     // Keep the original request, including its referrer and any existing progress.
     await chrome.downloads.resume(item.id).catch(() => {});
     return;
   }
-  await chrome.downloads.cancel(item.id).then(() => chrome.downloads.erase({ id: item.id })).catch(() => {});
-});
+  await chrome.storage.session.set({ [note]: 'accepted' }).catch(() => {});
+  await dropDownload(item.id);
+}
+
+const dropDownload = (id) =>
+  chrome.downloads.cancel(id).then(() => chrome.downloads.erase({ id })).catch(() => {});
+
+/** Downloads a stopped worker left paused: continue them, or remove them if the app already has them. */
+async function recoverHandoffs() {
+  const notes = Object.entries(await chrome.storage.session.get(null))
+    .filter(([key]) => key.startsWith('handoff:') && !handingOff.has(key));
+  for (const [key, state] of notes) {
+    const id = Number(key.slice('handoff:'.length));
+    if (state === 'accepted') await dropDownload(id);
+    else await chrome.downloads.resume(id).catch(() => {});
+    await chrome.storage.session.remove(key);
+  }
+}
+recoverHandoffs().catch(() => {});
 
 // ---- 2. media stream sniffer -----------------------------------------------------------------
 
@@ -179,42 +296,65 @@ function qualityLabel(url) {
   return match ? `${match[1]}p` : '';
 }
 
-async function loadStreams(tabId) {
-  const key = `streams:${tabId}`;
-  const stored = await chrome.storage.session.get(key);
-  return stored[key] || [];
+// Everything about one tab is { page, streams } under one key. Requests arrive in bursts, so changes to
+// a tab run one after another; without that, two streams found together overwrite each other.
+const tabQueues = new Map();
+const tabKey = (tabId) => `tab:${tabId}`;
+
+async function loadTab(tabId) {
+  const key = tabKey(tabId);
+  return (await chrome.storage.session.get(key))[key] || { page: '', streams: [] };
 }
 
-async function saveStreams(tabId, streams) {
-  await chrome.storage.session.set({ [`streams:${tabId}`]: streams });
-  chrome.action.setBadgeBackgroundColor({ tabId, color: '#6366F1' }).catch(() => {});
-  chrome.action.setBadgeText({ tabId, text: streams.length ? String(streams.length) : '' }).catch(() => {});
+function changeTab(tabId, change) {
+  const run = (tabQueues.get(tabId) || Promise.resolve()).then(async () => {
+    const state = await change(await loadTab(tabId));
+    if (!state) return;
+    await chrome.storage.session.set({ [tabKey(tabId)]: state });
+    const text = state.streams.length ? String(state.streams.length) : '';
+    chrome.action.setBadgeBackgroundColor({ tabId, color: '#6366F1' }).catch(() => {});
+    chrome.action.setBadgeText({ tabId, text }).catch(() => {});
+  });
+  const settled = run.catch(() => {}).then(() => { if (tabQueues.get(tabId) === settled) tabQueues.delete(tabId); });
+  tabQueues.set(tabId, settled);
+  return run;
 }
 
-async function addStream(tabId, stream) {
-  const streams = await loadStreams(tabId);
-  const key = stream.url.split('#')[0];
-  if (streams.some((s) => s.url.split('#')[0] === key)) return;
-  streams.unshift(stream);
-  streams.length = Math.min(streams.length, MAX_STREAMS_PER_TAB);
-  await saveStreams(tabId, streams);
-  chrome.tabs.sendMessage(tabId, { type: 'streamsChanged', count: streams.length }).catch(() => {});
+const withoutHash = (url) => (url || '').split('#')[0];
+
+function addStream(tabId, stream) {
+  return changeTab(tabId, ({ page, streams }) => {
+    const known = streams.find((s) => withoutHash(s.url) === withoutHash(stream.url));
+    if (known && !known.earlier) return null;
+    const next = [stream, ...streams.filter((s) => s !== known)].slice(0, MAX_STREAMS_PER_TAB);
+    chrome.tabs.sendMessage(tabId, { type: 'streamsChanged', count: next.length }).catch(() => {});
+    return { page, streams: next };
+  });
 }
 
 chrome.webRequest.onHeadersReceived.addListener(
   (details) => {
-    if (details.tabId < 0 || !/^https?:/i.test(details.url)) return;
+    if (details.tabId < 0 || !isHttp(details.url)) return;
+    const initiator = details.initiator || details.originUrl || ''; // Chrome / Firefox
+    if (initiator.startsWith(chrome.runtime.getURL('').slice(0, -1))) return; // our own downloader tab
 
     const headers = {};
     for (const h of details.responseHeaders || []) headers[h.name.toLowerCase()] = h.value || '';
+    const ok = details.statusCode >= 200 && details.statusCode < 300;
+
+    if (details.type === 'main_frame') {
+      // A new document replaces the old one, except for downloads, empty answers and hidden prerenders.
+      const redirect = details.statusCode >= 300 && details.statusCode < 400;
+      const stays = redirect || details.statusCode === 204 || details.statusCode === 205
+        || /^\s*attachment/i.test(headers['content-disposition'] || '') || details.documentLifecycle === 'prerender';
+      if (stays) return;
+      changeTab(details.tabId, () => ({ page: details.url, streams: [] })).catch(() => {});
+    }
+    if (!ok || details.method !== 'GET') return; // error pages and CORS preflights aren't streams
 
     const contentType = (headers['content-type'] || '').split(';')[0].trim();
     const type = streamTypeFor(details.url, contentType);
-    if (!type) return;
-
-    let host = '';
-    try { host = new URL(details.url).hostname; } catch {}
-    if (IGNORED_MEDIA_HOSTS.some((re) => re.test(host))) return;
+    if (!type || isIgnoredHost(details.url)) return;
 
     const size = totalSize(headers);
     if ((type === 'video' || type === 'audio') && size < MIN_DIRECT_MEDIA_BYTES) return;
@@ -223,36 +363,71 @@ chrome.webRequest.onHeadersReceived.addListener(
       url: details.url,
       type,
       mime: contentType,
-      size,
+      size: type === 'video' || type === 'audio' ? size : 0, // a playlist's own size says nothing
       quality: qualityLabel(details.url),
+      referrer: isHttp(initiator) ? initiator : '',
       seenAt: Date.now()
-    });
+    }).catch(() => {});
   },
-  { urls: ['<all_urls>'], types: ['xmlhttprequest', 'media', 'other'] },
+  { urls: ['<all_urls>'], types: ['main_frame', 'xmlhttprequest', 'media', 'other'] },
   ['responseHeaders']
 );
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  // New page in the tab → forget the old page's streams.
-  if (changeInfo.url) saveStreams(tabId, []).catch(() => {});
+  if (!changeInfo.url) return;
+  // A new document was already handled when its headers arrived. What is left are address changes made by
+  // the page itself: a jump inside the page changes nothing, another "page" makes the old finds older.
+  changeTab(tabId, ({ page, streams }) => {
+    if (withoutHash(page) === withoutHash(changeInfo.url)) return null;
+    return { page: changeInfo.url, streams: streams.map((s) => ({ ...s, earlier: true })) };
+  }).catch(() => {});
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  chrome.storage.session.remove(`streams:${tabId}`).catch(() => {});
+  changeTab(tabId, async () => { await chrome.storage.session.remove(tabKey(tabId)); return null; }).catch(() => {});
+  // The downloader tab removes its own Referer rule; this covers a tab that crashed.
+  chrome.declarativeNetRequest?.updateSessionRules?.({ removeRuleIds: [tabId] })?.catch(() => {});
 });
 
-// ---- 3. messages from content script and popup ----------------------------------------------
+// ---- 3. where a download goes: the browser, the downloader tab or the app ---------------------
 
 async function downloadInBrowser(rawUrl) {
   let url;
   try { url = new URL(rawUrl); } catch {}
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password)
     throw new Error('Enter a direct HTTP or HTTPS file link.');
-  if (['hls', 'dash'].includes(streamTypeFor(url.href)))
-    throw new Error('Open DownloadMaster for HLS or DASH streams.');
+  const type = streamTypeFor(url.href);
+  if (type === 'hls' || type === 'dash') return openDownloader({ url: url.href, type });
 
   const id = await chrome.downloads.download({ url: url.href, conflictAction: 'uniquify' });
   return { ok: true, browser: true, id };
+}
+
+/** Opens the tab that downloads an HLS or DASH stream without the app. */
+async function openDownloader(stream, tab, pageUrl, pageTitle) {
+  if (isIgnoredHost(stream.url)) throw new Error("This site's streams can't be saved in the browser.");
+  // Extension pages always open in a normal window, where a private window's logins are missing.
+  if (tab?.incognito) throw new Error("Streams from a private window can't be saved in the browser.");
+
+  const jobs = Object.entries(await chrome.storage.session.get(null)).filter(([key]) => key.startsWith('job:'));
+  jobs.sort(([, a], [, b]) => b.createdAt - a.createdAt);
+  if (jobs.length > 20) await chrome.storage.session.remove(jobs.slice(20).map(([key]) => key));
+
+  const id = crypto.randomUUID();
+  await chrome.storage.session.set({
+    [`job:${id}`]: {
+      url: stream.url,
+      type: stream.type,
+      title: pageTitle || tab?.title || fileNameFromUrl(stream.url).replace(/\.(m3u8|mpd)$/i, ''),
+      referrer: stream.referrer || pageUrl || tab?.url || '',
+      createdAt: Date.now()
+    }
+  });
+  await chrome.tabs.create({
+    url: chrome.runtime.getURL(`downloader/downloader.html#${id}`),
+    ...(tab?.index >= 0 ? { index: tab.index + 1, windowId: tab.windowId } : {})
+  });
+  return { ok: true, browser: true, downloader: true };
 }
 
 async function sendStream(tab, stream, pageUrl, pageTitle) {
@@ -265,7 +440,7 @@ async function sendStream(tab, stream, pageUrl, pageTitle) {
     streamType: stream.type,
     qualityLabel: stream.quality || '',
     fileSize: stream.size || 0,
-    cookies: await cookieHeader(stream.url),
+    cookies: await cookieHeader(stream.url, tab),
     userAgent: navigator.userAgent,
     referrer
   });
@@ -279,13 +454,13 @@ async function sendPage(tab, pageUrl, pageTitle) {
     pageUrl: url,
     streamUrl: url,
     streamType: 'page',
-    cookies: await cookieHeader(url),
+    cookies: await cookieHeader(url, tab),
     userAgent: navigator.userAgent,
     referrer: url
   });
 }
 
-// ---- 3. Instagram login for the app ("Sync from browser") -----------------------------------
+// ---- 4. Instagram login for the app ("Sync from browser") -----------------------------------
 // The app opens https://www.instagram.com/#downloadmaster-sync; content.js asks for this.
 // Chrome 127+ encrypts its cookie database so other programs can't read it, but an extension with
 // the cookies permission can. Only Instagram cookies are sent, only to the app on 127.0.0.1, and the
@@ -366,29 +541,124 @@ async function sendInstagramCookies(tab) {
   return armInstagramSync(tab.id);
 }
 
+// ---- 5. right-click menu ---------------------------------------------------------------------
+
+function createMenus() {
+  if (!chrome.contextMenus) return; // Firefox for Android
+  chrome.contextMenus.removeAll().then(() => {
+    chrome.contextMenus.create({ id: 'link', title: 'Download link with DownloadMaster', contexts: ['link'] });
+    chrome.contextMenus.create({ id: 'media', title: 'Download with DownloadMaster', contexts: ['video', 'audio', 'image'] });
+  }).catch(() => {});
+}
+
+async function downloadFromMenu(info, tab) {
+  const url = info.menuItemId === 'link' ? info.linkUrl : info.srcUrl;
+  if (!isHttp(url)) {
+    throw new Error(info.menuItemId === 'link' ? 'This link does not lead to a file.'
+      : 'This has no direct address. Play it, then pick a stream from the DownloadMaster button.');
+  }
+  if (['video', 'audio'].includes(info.mediaType) && info.menuItemId === 'media' && isIgnoredHost(url)) {
+    throw new Error("This site's videos have no usable direct address. Use the page download in the DownloadMaster app.");
+  }
+
+  const pageUrl = info.frameUrl || info.pageUrl || tab?.url || '';
+  const type = streamTypeFor(url);
+  const isStream = type === 'hls' || type === 'dash';
+  if (!(await getStatus(true))) {
+    if (isStream) await openDownloader({ url, type }, tab, pageUrl);
+    else await downloadInBrowser(url);
+    return;
+  }
+  if (isStream) await sendStream(tab, { url, type }, pageUrl);
+  else {
+    await post('/download', {
+      url,
+      filename: fileNameFromUrl(url),
+      fileSize: 0,
+      mimeType: '',
+      referrer: pageUrl,
+      userAgent: navigator.userAgent,
+      cookies: await cookieHeader(url, tab),
+      headers: {}
+    });
+  }
+  notice(tab, 'Sent to DownloadMaster');
+}
+
+function notice(tab, text) {
+  if (tab?.id >= 0) chrome.tabs.sendMessage(tab.id, { type: 'notice', text }, { frameId: 0 }).catch(() => {});
+}
+
+chrome.contextMenus?.onClicked.addListener((info, tab) => {
+  downloadFromMenu(info, tab).catch((error) => notice(tab, `DownloadMaster: ${error?.message || error}`));
+});
+
+// ---- 6. native helper (native messaging), off until the user allows it in the popup --------------------
+// The popup can close while the browser asks for the permission, so the answer is picked up here.
+
+chrome.permissions?.onAdded.addListener(({ permissions = [] }) => {
+  if (permissions.includes('nativeMessaging')) chrome.storage.local.set({ nativeBridge: true });
+});
+chrome.permissions?.onRemoved.addListener(({ permissions = [] }) => {
+  if (permissions.includes('nativeMessaging')) chrome.storage.local.set({ nativeBridge: false });
+});
+
+/** What the popup shows about the native helper: the command that registers the host, when it is missing. */
+function linkState(settings) {
+  if (!settings.nativeBridge || nativeProblem !== 'missing') return { problem: '', command: '' };
+  const command = 'downloadmaster-cli native-host install';
+  // Firefox uses the fixed id from the manifest, which the host already knows.
+  const firefox = chrome.runtime.getURL('').startsWith('moz-extension:');
+  return { problem: 'missing', command: firefox ? command : `${command} --extension-id ${chrome.runtime.id}` };
+}
+
+// ---- 7. messages -----------------------------------------------------------------------------
+
+/** Content scripts run inside web pages: take only the fields we know, and only web addresses. */
+function checkedStream(stream) {
+  if (!stream || !isHttp(stream.url) || !['hls', 'dash', 'video', 'audio'].includes(stream.type)) {
+    throw new Error('This stream has no usable address.');
+  }
+  return {
+    url: String(stream.url),
+    type: stream.type,
+    quality: String(stream.quality || ''),
+    size: Number(stream.size) || 0,
+    referrer: isHttp(stream.referrer) ? String(stream.referrer) : ''
+  };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
-    const tabId = message.tabId ?? sender.tab?.id;
-    const tab = sender.tab ?? (tabId != null ? await chrome.tabs.get(tabId).catch(() => null) : null);
+    // Only our own pages may act for another tab; a content script always means the tab it is in.
+    const ownPage = !!sender.url?.startsWith(chrome.runtime.getURL(''));
+    const tabId = ownPage ? message.tabId ?? sender.tab?.id : sender.tab?.id;
+    const tab = (ownPage ? null : sender.tab) ?? (tabId != null ? await chrome.tabs.get(tabId).catch(() => null) : null);
 
     switch (message.type) {
       case 'status': {
         const [status, settings] = await Promise.all([getStatus(true), getSettings()]);
-        return { status, settings };
+        return { status, settings, link: linkState(settings) };
       }
       case 'getStreams':
-        return { streams: tabId != null ? await loadStreams(tabId) : [] };
+        await tabQueues.get(tabId); // finds still being written
+        return { streams: tabId != null ? (await loadTab(tabId)).streams : [] };
+      case 'startApp':
+        if (!ownPage) throw new Error('Use the extension popup.');
+        return startApp();
       case 'downloadLink':
         if (sender.url !== chrome.runtime.getURL('popup/popup.html')) throw new Error('Use the extension popup.');
         return downloadInBrowser(message.url);
-      case 'sendStream':
+      case 'sendStream': {
+        const stream = checkedStream(message.stream);
         if (message.browser || !(await getStatus(true))) {
-          if (!['audio', 'video'].includes(message.stream.type))
-            throw new Error('Open DownloadMaster for HLS or DASH streams.');
-          return downloadInBrowser(message.stream.url);
+          return ['audio', 'video'].includes(stream.type)
+            ? downloadInBrowser(stream.url)
+            : openDownloader(stream, tab, message.pageUrl, message.pageTitle);
         }
-        await sendStream(tab, message.stream, message.pageUrl, message.pageTitle);
+        await sendStream(tab, stream, message.pageUrl, message.pageTitle);
         return { ok: true };
+      }
       case 'sendPage':
         if (!(await getStatus(true))) throw new Error('DownloadMaster is not running.');
         await sendPage(tab, message.pageUrl, message.pageTitle);
@@ -417,5 +687,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true; // async response
 });
 
-chrome.runtime.onStartup.addListener(() => getStatus(true));
-chrome.runtime.onInstalled.addListener(() => getStatus(true));
+chrome.runtime.onStartup.addListener(() => {
+  getStatus(true);
+  // No transfer survives a browser restart; free the disk space of any that was cut off.
+  navigator.storage?.getDirectory?.()
+    .then((root) => root.removeEntry('transfers', { recursive: true }))
+    .catch(() => {});
+});
+chrome.runtime.onInstalled.addListener(() => {
+  createMenus();
+  getStatus(true);
+});

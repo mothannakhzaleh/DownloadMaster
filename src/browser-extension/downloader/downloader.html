@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>DownloadMaster</title>
+  <link rel="icon" href="../icons/icon32.png">
+  <link rel="stylesheet" href="../popup/popup.css">
+  <link rel="stylesheet" href="downloader.css">
+</head>
+<body>
+  <main>
+    <header>
+      <img src="../icons/icon48.png" alt="" width="40" height="40">
+      <div>
+        <h1 id="title">Download stream</h1>
+        <p id="source" class="muted small"></p>
+      </div>
+    </header>
+
+    <section class="card">
+      <form id="options" hidden>
+        <label class="row"><span>Quality</span><select id="quality"></select></label>
+        <label class="row" id="audioRow" hidden><span>Audio</span><select id="audio"></select></label>
+        <p id="facts" class="muted small"></p>
+        <button id="start" class="primary">Download</button>
+      </form>
+
+      <div id="work" hidden>
+        <progress id="bar" max="1" aria-label="Download progress"></progress>
+        <p id="numbers" class="small muted"></p>
+        <div id="stuck" class="notice" hidden>
+          <p id="stuckText"></p>
+          <button id="retry" type="button" class="primary">Retry failed parts</button>
+          <button id="skip" type="button">Continue without them</button>
+        </div>
+        <button id="cancel" type="button">Cancel</button>
+      </div>
+
+      <p id="state" role="status">Reading the stream…</p>
+      <ul id="notes" class="small" hidden></ul>
+      <button id="again" type="button" hidden>Start again</button>
+    </section>
+
+    <p class="muted small">Keep this tab open until the download is finished. The file is built here, in your browser, and then
+      saved to your downloads folder; that briefly needs up to twice the video's size on your disk.</p>
+  </main>
+  <script type="module" src="downloader.mjs"></script>
+</body>
+</html>

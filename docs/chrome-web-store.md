@@ -1,55 +1,87 @@
-# Chrome Web Store submission
+# Browser store submission
 
-Package: `ship/chrome-web-store/DownloadMaster-extension-<version>.zip` (manifest at the zip root,
-README left out). Each new upload needs a higher `version` in `src/browser-extension/manifest.json`.
+Build both packages from the one source folder (plain Node, nothing to install):
+
+```
+node scripts/build-extension.mjs
+```
+
+This writes `ship/extension/chrome` and `ship/extension/firefox` (README left out). Zip the *contents* of a
+folder, so that `manifest.json` is at the zip root, for example in PowerShell 7:
+
+```
+New-Item -ItemType Directory -Force ship/chrome-web-store
+Compress-Archive -Force -Path ship/extension/chrome/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.3.0.zip
+Compress-Archive -Force -Path ship/extension/firefox/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.3.0-firefox.zip
+```
+
+Each new upload needs a higher `version` in `src/browser-extension/manifest.json`, or pass `--version 2.3.1`.
+
+**2.3.0 for existing Chrome users:** the two new required permissions have no warning of their own, so the update
+installs without a prompt and the extension is not disabled. `nativeMessaging` is optional and asked for only when
+the user turns on the native helper.
 
 ## Store listing
 
 **Name:** DownloadMaster
 
-**Summary (max 132 chars):**
-Send browser downloads and online videos to the DownloadMaster desktop app — faster, resumable, with your logins kept.
+**Summary (max 132 chars):** the `description` in the manifest:
+Download files, videos and HLS or DASH streams in your browser, or hand them to the free DownloadMaster desktop app.
 
 **Description:**
 
-> DownloadMaster connects Chrome to the free DownloadMaster desktop download manager (Windows,
-> macOS, Linux).
+> Download files and videos from the pages you visit. DownloadMaster works on its own in your browser; the free
+> desktop app is optional.
 >
-> • Catches downloads and hands them to DownloadMaster: split into several connections, pause and
->   resume, queues and scheduling.
-> • A "Download" button on video players sends the video (best quality, or a detected HLS/DASH/MP4
->   stream) to the app.
-> • Your cookies, referrer and user agent go along, so downloads that need a login keep working.
-> • Instagram: "Sync from browser" in the app takes your Instagram login from Chrome in one click,
->   and Fetch lists a profile's posts, reels, stories and highlights by reading the Instagram page
->   in your browser.
+> In your browser, no app needed:
+> • A "Download" button on video players, and a list of the videos found on the current tab with quality, length
+>   and size.
+> • HLS and DASH streams: choose the quality and audio track, watch the progress, retry failed parts. Video and
+>   audio are joined into one MP4 where the format allows it.
+> • Right-click a link, image, video or audio to download it.
+> • Pause, resume and cancel your downloads from the popup.
 >
-> Requires the DownloadMaster desktop app: https://github.com/mothannakhzaleh/DownloadMaster
-> The extension talks only to the app on your own computer (127.0.0.1) and sends nothing to the
-> internet. If the app is not running, Chrome keeps its downloads as usual.
+> With the free DownloadMaster desktop app (Windows, macOS, Linux):
+> • Browser downloads are handed to the app: several connections, queues and scheduling.
+> • Send a video or its page to the app, with your login for that site.
+> • Instagram: "Sync from browser" and "Fetch" in the app use the Instagram page in your browser.
+>
+> Good to know: streams protected by DRM and live streams can't be downloaded. Some streams keep video and audio
+> in formats that can't be joined in the browser; they are saved as two files. Download only what you have the
+> right to.
+>
+> Your data stays with you: no accounts, no analytics, no servers of ours. The extension talks to the sites you
+> download from and, if you use it, to the app on your own computer.
+> App: https://github.com/mothannakhzaleh/DownloadMaster
 
 **Category:** Tools (or Productivity) · **Language:** English
 
 **Graphics:** icon 128×128 = `src/browser-extension/icons/icon128.png`; at least one screenshot
-1280×800 or 640×400 (popup + the video button on a page); small promo tile 440×280 (optional).
+1280×800 or 640×400 (the popup in browser mode, the downloader tab, the video button on a page); small promo tile
+440×280 (optional). The 2.2.0 screenshots show the old popup and need replacing.
 
 ## Privacy practices tab
 
 **Single purpose:**
-Hand downloads and videos from the browser to the DownloadMaster desktop download manager on the same computer.
+Download the files and videos of the pages the user visits, in the browser or through the DownloadMaster desktop
+app on the same computer.
 
 **Permission justifications:**
 
 | Permission | Justification |
 |---|---|
-| `downloads` | Detect a download the user starts and hand it to the DownloadMaster desktop app instead of the browser (cancelled in Chrome only after the app accepts it). |
-| `cookies` | Send the cookies for the download's own site to the local desktop app so downloads that need the user's login work; and, when the user clicks "Sync from browser" in the app, send instagram.com cookies to it. Nothing leaves the computer. |
-| Content scripts on instagram.com (including one in the page's own world) | Only when the desktop app opens an Instagram profile or post with its one-time code: read the media Instagram's page loads (file addresses, thumbnails, dates) and send that list to the local app, which downloads the files the user picks. Nothing is read otherwise, and nothing leaves the computer. |
-| `webRequest` | Read response headers (content type, size) to detect video streams (HLS/DASH/MP4) on the current tab for the in-page Download button. No requests are blocked or modified. |
-| `storage` | Save the user's extension settings and the streams found on each tab. |
-| Host permission `<all_urls>` | Show the Download button on video players on any site, detect video streams there, and read that site's cookies for the download. Downloads and videos can come from any website, so the access cannot be limited to a fixed list. |
+| `downloads` | Save the files and finished videos the user chooses, show and control these downloads in the popup, and, when the desktop app is running, hand a download the user starts to it (cancelled in the browser only after the app accepts it). |
+| `cookies` | Send the cookies for the download's own site to the local desktop app so downloads that need the user's login work; and, when the user clicks "Sync from browser" in the app, send instagram.com cookies to it. They go only to the app on the same computer. |
+| `webRequest` | Read response headers (content type, size) to detect video streams (HLS/DASH/MP4) on the current tab. No requests are blocked or modified with it. |
+| `storage` | Save the user's settings and, for the browser session, the streams found on each tab. |
+| `contextMenus` (new) | Add "Download link with DownloadMaster" and "Download with DownloadMaster" to the right-click menu of links, images, video and audio. |
+| `declarativeNetRequestWithHostAccess` (new) | Set the Referer header on the extension's own requests while it reads or downloads a stream the user found on a page, because many media servers answer only requests that name the site the video is on. The rules are temporary session rules limited to requests started by the extension in that one tab or popup, send only the site's origin, and are removed afterwards. No page's own requests are changed or blocked. |
+| `nativeMessaging` (new, optional) | Requested only when the user turns on "Connect through the native helper" in the popup: talks to the DownloadMaster app on the same computer when the local address is blocked, and starts the app when the user clicks "Start DownloadMaster". |
+| Host permission `<all_urls>` | Show the Download button on video players, detect streams, fetch the parts of a stream the user downloads (they are often on another host than the page), and read that site's cookies for the download. Downloads and videos can come from any website, so the access cannot be limited to a fixed list. |
+| Content scripts on instagram.com (including one in the page's own world) | Only when the desktop app opens an Instagram profile or post with its one-time code: read the media Instagram's page loads (file addresses, thumbnails, dates) and send that list to the local app, which downloads the files the user picks. Nothing is read otherwise. |
 
-**Remote code:** No, I am not using remote code.
+**Remote code:** No, I am not using remote code. All scripts are in the package; playlists and manifests are parsed as
+data.
 
 **Data usage** — tick:
 - **Authentication information** (cookies, sent only to the local app)
@@ -64,7 +96,26 @@ https://github.com/mothannakhzaleh/DownloadMaster/blob/master/PRIVACY.md
 
 ## Notes for review
 
-Reviewers can't test without the desktop app. In "Test instructions" (Distribution tab, if shown) say:
-"Install DownloadMaster from https://github.com/mothannakhzaleh/DownloadMaster/releases/latest,
-run it, then start any download or open a page with a video; the extension shows as connected in
-its popup." Broad host permissions plus `cookies` usually means an in-depth review (days to weeks).
+"Test instructions" (Distribution tab, if shown):
+"No app or account is needed. Open a page that plays an unprotected HLS or DASH video, start it, click the extension
+icon and choose Download next to the stream; pick a quality in the tab that opens. Or right-click any link or image
+and choose Download with DownloadMaster. The optional desktop app is at
+https://github.com/mothannakhzaleh/DownloadMaster/releases/latest; while it runs, the popup shows Connected."
+
+Browser mode does not extract videos from YouTube or other sites' pages and ignores the media hosts of YouTube,
+Facebook and Instagram; DRM-protected streams are refused. Keep the listing free of claims about such sites. Broad
+host permissions plus `cookies` usually means an in-depth review (days to weeks).
+
+## Firefox (addons.mozilla.org)
+
+Upload the Firefox zip. The build script sets the fixed id `downloadmaster@mothannakh`, Firefox 140 as the minimum,
+and a content security policy without `upgrade-insecure-requests` (Firefox's default would turn the app's
+`http://127.0.0.1` address and `http://` video servers into `https://`). The code is not minified, so no source upload
+is needed.
+
+The manifest declares `authenticationInfo`, `browsingActivity` and `websiteContent` as data that leaves the browser,
+because handing a download to the desktop app sends its cookies and addresses out of Firefox, to the same computer
+only. Firefox shows this when the extension is installed. Check the declaration against Mozilla's current policy before
+the first upload.
+
+Check a build with `npx web-ext lint --source-dir ship/extension/firefox`.

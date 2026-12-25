@@ -53,7 +53,7 @@
   window.fetch = function (...args) {
     const promise = originalFetch.apply(this, args);
     try {
-      const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+      const url = String((args[0] && args[0].url) || args[0] || ''); // string, URL or Request
       if (watched(url) && active()) {
         promise.then((response) => response.clone().text()).then(report).catch(() => {});
       }
