@@ -151,7 +151,7 @@
     clear();
     notice('DownloadMaster has the list. You can close this tab or keep browsing.');
     if (state.target === 'profile' && !location.pathname.startsWith(`/${state.username}`)) {
-      location.assign(`/${state.username}/`);
+      location.assign(`https://www.instagram.com/${encodeURIComponent(state.username)}/`);
     }
   }
 

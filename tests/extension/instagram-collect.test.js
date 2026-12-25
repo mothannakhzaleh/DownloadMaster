@@ -48,7 +48,7 @@ test('a refused last batch is not reported as delivered', async () => {
 
 test('a collection changed by the page cannot open another site', async () => {
   const state = { nonce: 'abc', target: 'profile', username: 'someone', phase: 'done', highlights: [], doneHighlights: [], tries: {}, startedAt: Date.now() };
-  assert.deepEqual([...(await collect('/x/', () => ({ ok: true }), state)).visited], ['/someone/']);
+  assert.deepEqual([...(await collect('/x/', () => ({ ok: true }), state)).visited], ['https://www.instagram.com/someone/']);
   for (const change of [{ username: '/evil.example' }, { username: '..' }, { username: '' }, { phase: 'highlights', highlights: [{ id: '../../x' }] }, { nonce: null }]) {
     const { visited } = await collect('/x/', () => ({ ok: true }), { ...state, ...change });
     assert.deepEqual([...visited], [], JSON.stringify(change));
