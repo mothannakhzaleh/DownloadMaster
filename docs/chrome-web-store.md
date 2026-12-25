@@ -133,7 +133,7 @@ https://github.com/mothannakhzaleh/DownloadMaster/releases/latest; while it runs
 Browser mode does not extract videos from YouTube, which the store does not allow; DRM-protected streams are refused.
 2.4.0 adds a download button on Instagram and Facebook. **Risk:** both sites' terms restrict saving content, and a
 reviewer or a complaint from the site can lead to a rejection or takedown. Don't use their names or logos in the
-title, icon or screenshots. To be on the safe side, publish 2.3.0 first and 2.4.2 as a later update. Broad
+title, icon or screenshots. Do not publish 2.3.0 to 2.4.1: they lack the playlist fixes. Broad
 host permissions plus `cookies` usually means an in-depth review (days to weeks).
 
 ## Firefox (addons.mozilla.org)
