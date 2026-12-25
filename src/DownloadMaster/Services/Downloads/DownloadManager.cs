@@ -14,7 +14,11 @@ public sealed class DownloadManager
 
     private readonly SettingsService _settings;
 
-    private readonly SemaphoreSlim _slotSemaphore;
+    private readonly DownloadSlots _slots = new();
+    private readonly ConcurrentDictionary<string, SpeedLimiter> _queueLimiters = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, bool> _waitingForSlot = new();
+    private readonly ConcurrentDictionary<string, bool> _withdrawn = new();
+    private readonly object _enqueueLock = new();
 
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _tokens = new();
 
@@ -25,7 +29,7 @@ public sealed class DownloadManager
     public DownloadManager(SettingsService settings)
     {
         _settings = settings;
-        _slotSemaphore = new SemaphoreSlim(Math.Clamp(settings.Current.MaxConcurrentDownloads, 1, 5));
+        ApplyQueueSettings();
         SetSpeedLimit(settings.Current.SpeedLimitKbps);
     }
 
@@ -47,20 +51,99 @@ public sealed class DownloadManager
     /// </summary>
     public void SetSpeedLimit(int kbps) => SpeedLimiter.Global.SetLimitKbps(Math.Max(0, kbps));
 
-    public void UpdateConcurrency(int max)
+    /// <summary>Takes over the per-queue limits from the settings; running downloads keep going.</summary>
+    public void ApplyQueueSettings()
     {
-        // Recreate on settings save from UI
+        var settings = _settings.Current;
+        _slots.SetLimit(DownloadQueue.Main, Math.Clamp(settings.MaxConcurrentDownloads, 1, 5));
+        foreach (var queue in settings.Queues)
+        {
+            _slots.SetLimit(queue.Name, Math.Clamp(queue.MaxConcurrent, 1, DownloadQueue.MaxParallel));
+            _queueLimiters.GetOrAdd(queue.Name, _ => new SpeedLimiter()).SetLimitKbps(queue.SpeedLimitKbps);
+        }
     }
 
-    public async Task EnqueueAsync(DownloadItem item, CancellationToken ct = default)
+    private string QueueOf(DownloadItem item) => DownloadQueue.Resolve(_settings.Current, item.QueueName);
+
+    private SpeedLimiter? QueueLimiterOf(DownloadItem item) =>
+        QueueOf(item) is { Length: > 0 } name && _queueLimiters.TryGetValue(name, out var limiter) ? limiter : null;
+
+    /// <summary>The lowest of the global, queue and per-download limits (yt-dlp gets one number at start).</summary>
+    private int EffectiveLimitKbps(DownloadItem item)
+    {
+        var limits = new[] { SpeedLimiter.Global, QueueLimiterOf(item), item.Limiter }
+            .Where(l => l is { IsLimited: true })
+            .Select(l => (int)Math.Max(1, l!.BytesPerSecond / 1024))
+            .ToList();
+        return limits.Count == 0 ? 0 : limits.Min();
+    }
+
+    /// <summary>
+    /// Starts the item, or lets it wait for a free slot in its queue. An item that is already waiting or
+    /// running is left alone; one whose cancelled attempt is still winding down starts after that.
+    /// </summary>
+    public Task EnqueueAsync(DownloadItem item, CancellationToken ct = default)
     {
         _tracked[item.Id] = item;
-        var task = ProcessItemAsync(item, ct);
-        _running[item.Id] = task;
-        _ = task.ContinueWith(
-            t => _running.TryRemove(new KeyValuePair<string, Task>(item.Id, t)),
-            TaskScheduler.Default);
-        await Task.CompletedTask;
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? previous;
+        lock (_enqueueLock)
+        {
+            if (!_tokens.TryAdd(item.Id, cts))
+            {
+                cts.Dispose();
+                return Task.CompletedTask;
+            }
+
+            _running.TryGetValue(item.Id, out previous);
+            _running[item.Id] = done.Task;
+        }
+
+        if (item.Status is DownloadStatus.Failed or DownloadStatus.Cancelled or DownloadStatus.Paused)
+        {
+            item.Status = DownloadStatus.Queued;
+            item.StatusText = "Queued";
+        }
+
+        _ = RunAsync();
+        return Task.CompletedTask;
+
+        async Task RunAsync()
+        {
+            try
+            {
+                await ProcessItemAsync(item, cts, previous);
+            }
+            finally
+            {
+                _running.TryRemove(new KeyValuePair<string, Task>(item.Id, done.Task));
+                done.TrySetResult();
+            }
+        }
+    }
+
+    /// <summary>Know an item that is not started yet (restored from disk), so an address refresh can find it.</summary>
+    public void Track(DownloadItem item) => _tracked[item.Id] = item;
+
+    /// <summary>
+    /// Takes back an item that is still waiting for a slot, without marking it cancelled, so it can be
+    /// put into another queue. False when it already runs (it then finishes in the slot it has).
+    /// </summary>
+    public bool Withdraw(DownloadItem item)
+    {
+        if (!_waitingForSlot.ContainsKey(item.Id))
+            return false;
+
+        _withdrawn[item.Id] = true;
+        if (_tokens.TryRemove(item.Id, out var cts))
+        {
+            cts.Cancel();
+            return true;
+        }
+
+        _withdrawn.TryRemove(item.Id, out _);
+        return false;
     }
 
     /// <summary>Forget an item removed from the list, so it is never offered for an address refresh.</summary>
@@ -92,14 +175,15 @@ public sealed class DownloadManager
 
         if (_running.TryGetValue(item.Id, out var running) && !running.IsCompleted)
         {
-            if (!_tokens.TryGetValue(item.Id, out var cts))
+            if (_waitingForSlot.ContainsKey(item.Id))
             {
                 // Still waiting for a download slot: it will start with the new address.
                 DownloadAddressRefresh.Apply(item, newUrl, headers);
                 return;
             }
 
-            cts.Cancel();
+            if (_tokens.TryRemove(item.Id, out var cts))
+                cts.Cancel();
             try { await running; } catch { /* the old attempt's outcome no longer matters */ }
         }
 
@@ -132,6 +216,7 @@ public sealed class DownloadManager
         if (item.Kind != DownloadKind.DirectFile || item.Status != DownloadStatus.Downloading)
             return;
 
+        item.PausedBySchedule = false; // the scheduler sets it after calling this
         _pauseRegistry.Pause(item.Id);
         item.Status = DownloadStatus.Paused;
         item.StatusText = "Paused";
@@ -141,6 +226,14 @@ public sealed class DownloadManager
     {
         if (item.Kind != DownloadKind.DirectFile)
             return;
+
+        item.PausedBySchedule = false;
+        // Paused in an earlier session (restored from disk): nothing runs yet, so start it.
+        if (item.Status == DownloadStatus.Paused && !_tokens.ContainsKey(item.Id))
+        {
+            _ = EnqueueAsync(item);
+            return;
+        }
 
         if (item.Status == DownloadStatus.Paused)
         {
@@ -154,15 +247,29 @@ public sealed class DownloadManager
             _ = EnqueueAsync(item);
     }
 
-    private async Task ProcessItemAsync(DownloadItem item, CancellationToken outerCt)
+    private async Task ProcessItemAsync(DownloadItem item, CancellationTokenSource linked, Task? previous)
     {
-        await _slotSemaphore.WaitAsync(outerCt);
-        var linked = CancellationTokenSource.CreateLinkedTokenSource(outerCt);
-        _tokens[item.Id] = linked;
-        _pauseRegistry.Register(item.Id);
-
+        string? slot = null;
         try
         {
+            if (previous is not null)
+                await previous;
+
+            _waitingForSlot[item.Id] = true;
+            try
+            {
+                var queue = QueueOf(item);
+                await _slots.AcquireAsync(queue, linked.Token);
+                slot = queue;
+            }
+            finally
+            {
+                _waitingForSlot.TryRemove(item.Id, out _);
+            }
+
+            linked.Token.ThrowIfCancellationRequested();
+            _pauseRegistry.Register(item.Id);
+
             var progress = new Progress<DownloadProgressReport>(r =>
             {
                 item.Progress = r.Percent;
@@ -184,7 +291,9 @@ public sealed class DownloadManager
                         _settings.Current.FileDownloadConnections,
                         progress,
                         () => _pauseRegistry.WaitIfPausedAsync(item.Id, linked.Token),
-                        linked.Token));
+                        linked.Token,
+                        () => QueueLimiterOf(item)),
+                    linked.Token);
 
                 if (item.Status == DownloadStatus.Completed)
                     _ = Task.Run(() => PostProcessFileAsync(item));
@@ -228,17 +337,19 @@ public sealed class DownloadManager
                 if (item.IsInstagram && InstagramDirectDownloadService.CanHandle(item.Url))
                     await _instagramDirect.DownloadAsync(item, progress, linked.Token);
                 else
-                    await _ytDlp.DownloadAsync(item, _settings.Current, progress, instagram: null, linked.Token);
-            });
+                    await _ytDlp.DownloadAsync(item, _settings.Current, progress, instagram: null, linked.Token, EffectiveLimitKbps(item));
+            }, linked.Token);
 
             // Video / Instagram downloads get the antivirus scan too (archive extraction is for files only).
             if (item.Status == DownloadStatus.Completed && _settings.Current.ScanDownloadsWithAntivirus
                 && !string.IsNullOrWhiteSpace(item.OutputPath) && File.Exists(item.OutputPath))
                 _ = Task.Run(() => ScanQuietlyAsync(item, item.OutputPath));
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException || linked.IsCancellationRequested)
         {
-            if (item.Status != DownloadStatus.Paused)
+            // A retry may already be queued behind this attempt: its status is not ours to change.
+            var superseded = _tokens.TryGetValue(item.Id, out var owner) && !ReferenceEquals(owner, linked);
+            if (!_withdrawn.TryRemove(item.Id, out _) && !superseded && item.Status != DownloadStatus.Cancelled)
             {
                 item.Status = DownloadStatus.Cancelled;
                 item.StatusText = "Cancelled";
@@ -254,14 +365,17 @@ public sealed class DownloadManager
         finally
         {
             CleanupInstagramCookies(item);
-            _pauseRegistry.Unregister(item.Id);
-            _tokens.TryRemove(new KeyValuePair<string, CancellationTokenSource>(item.Id, linked));
-            linked.Dispose();
-            _slotSemaphore.Release();
+            if (slot is not null)
+                _pauseRegistry.Unregister(item.Id);
+            // Not in the table any more = Cancel() has it and may be about to call Cancel on it.
+            if (_tokens.TryRemove(new KeyValuePair<string, CancellationTokenSource>(item.Id, linked)))
+                linked.Dispose();
+            if (slot is not null)
+                _slots.Release(slot);
         }
     }
 
-    private async Task RunWithRetryAsync(DownloadItem item, Func<Task> action)
+    private async Task RunWithRetryAsync(DownloadItem item, Func<Task> action, CancellationToken ct)
     {
         var attempts = Math.Max(1, _settings.Current.AutoRetryAttempts);
         Exception? lastError = null;
@@ -294,12 +408,15 @@ public sealed class DownloadManager
             }
             catch (Exception ex)
             {
+                // Whatever a cancelled attempt trips over on its way out is not a failure.
+                ct.ThrowIfCancellationRequested();
                 lastError = ex;
                 if (IsNonRetryableError(ex.Message))
                     break;
 
                 item.StatusText = $"Retry {attempt}/{attempts}...";
-                await Task.Delay(TimeSpan.FromSeconds(attempt * 2));
+                if (attempt < attempts)
+                    await Task.Delay(TimeSpan.FromSeconds(attempt * 2), ct);
             }
         }
 
@@ -309,14 +426,14 @@ public sealed class DownloadManager
         item.StatusText = "Failed";
     }
 
+    /// <summary>WebP → PNG converter (input, output); set by the app, which has FFmpeg/ImageMagick.</summary>
+    public static Func<string, string, CancellationToken, Task>? ConvertImageToPng { get; set; }
+
     /// <summary>
     /// After a direct-file download completes, in the background and in this order (each step needs
     /// the file to itself): SHA-256 → antivirus scan → extract archive (→ delete it). A threat skips
     /// extraction. Results go to the item's ScanNote / ArchiveNote; nothing here fails the download.
     /// </summary>
-    /// <summary>WebP → PNG converter (input, output); set by the app, which has FFmpeg/ImageMagick.</summary>
-    public static Func<string, string, CancellationToken, Task>? ConvertImageToPng { get; set; }
-
     private async Task PostProcessFileAsync(DownloadItem item)
     {
         try

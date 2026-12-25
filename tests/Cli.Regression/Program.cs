@@ -12,6 +12,7 @@ using DownloadMaster.Models;
 using DownloadMaster.Services;
 using DownloadMaster.Services.Bridge;
 using DownloadMaster.Services.CommandLine;
+using DownloadMaster.Services.Queue;
 using DownloadMaster.Services.Remote;
 
 var repoRoot = FindRepoRoot();
@@ -70,6 +71,12 @@ await Run("CLI arguments", () =>
     ExpectUsage(["get", "https://e.test/a", "-c", "99"], "connections out of range");
     ExpectUsage(["serve", "https://e.test/a"], "serve with a link");
     ExpectUsage(["fly"], "unknown command");
+    ExpectUsage(["pause"], "pause without an id");
+    ExpectUsage(["pause", "../x1"], "pause with a bad id");
+    ExpectUsage(["native-host"], "native-host without install/uninstall");
+    ExpectUsage(["native-host", "install", "--extension-id", "nope"], "bad extension id");
+    ExpectUsage(["list", "--fingerprint", "abc"], "bad fingerprint");
+    ExpectUsage(["serve", "--link-host", "a/b"], "bad link host");
     return Task.CompletedTask;
 });
 
@@ -406,6 +413,333 @@ await Run("Instagram extension collect builds sections, CDN files only", () =>
     return Task.CompletedTask;
 });
 
+// ---- queues ---------------------------------------------------------------------------------
+
+await Run("a cancelled waiting download never starts, a retry does", async () =>
+{
+    var (m, s) = NewManager();
+    s.Current.MaxConcurrentDownloads = 1;
+    m.ApplyQueueSettings();
+    foreach (var name in new[] { "slow", "waiting" })
+        files.Files[$"/q1/{name}.bin"] = MakeData(600 * 1024, 21);
+    files.Throttle = (path, _) => path == "/q1/slow.bin" ? 300 * 1024 : 0;
+    var slow = FileItem("/q1/slow.bin");
+    var waiting = FileItem("/q1/waiting.bin");
+    await m.EnqueueAsync(slow);
+    await m.EnqueueAsync(waiting);
+    await m.EnqueueAsync(waiting); // twice is the same as once
+    await Until(() => slow.Status == DownloadStatus.Downloading);
+    m.Cancel(waiting);
+    await Until(() => slow.Status == DownloadStatus.Completed, 15);
+    await Task.Delay(400);
+    Check(waiting.Status == DownloadStatus.Cancelled, $"stays cancelled ({waiting.Status})");
+    Check(!files.RequestsFor("/q1/waiting.bin").Any(), "no request was made for it");
+    await m.EnqueueAsync(waiting);
+    await Until(() => waiting.Status == DownloadStatus.Completed);
+    files.Throttle = (_, _) => 0;
+});
+
+await Run("cancel and retry at once continues in the same file", async () =>
+{
+    var (m, _) = NewManager();
+    var data = MakeData(3 * 1024 * 1024, 22);
+    files.Files["/q2/a.bin"] = data;
+    files.Throttle = (path, _) => path == "/q2/a.bin" ? 400 * 1024 : 0;
+    var item = FileItem("/q2/a.bin");
+    await m.EnqueueAsync(item);
+    await Until(() => item.Progress > 5);
+    m.Cancel(item);
+    files.Throttle = (_, _) => 0;
+    await m.EnqueueAsync(item);
+    await Until(() => QueueStore.IsFinished(item.Status) && item.Status != DownloadStatus.Cancelled);
+    Check(item.Status == DownloadStatus.Completed, $"{item.Status} {item.ErrorMessage}");
+    Check(Sha(File.ReadAllBytes(item.OutputPath)) == Sha(data), "content matches");
+});
+
+await Run("named queues have their own slots; raising a limit applies at once", async () =>
+{
+    var (m, s) = NewManager();
+    s.Current.MaxConcurrentDownloads = 1;
+    s.Current.Queues = [new DownloadQueue { Name = "Media", MaxConcurrent = 1 }];
+    m.ApplyQueueSettings();
+    files.Throttle = (path, _) => path.StartsWith("/q3/") ? 200 * 1024 : 0;
+    var items = new List<DownloadItem>();
+    foreach (var (name, queue) in new[] { ("m1", ""), ("m2", ""), ("v1", "media"), ("v2", "Media"), ("gone", "Deleted") })
+    {
+        files.Files[$"/q3/{name}.bin"] = MakeData(900 * 1024, 23);
+        var item = FileItem($"/q3/{name}.bin");
+        item.QueueName = queue;
+        items.Add(item);
+        await m.EnqueueAsync(item);
+    }
+
+    await Until(() => items[0].Status == DownloadStatus.Downloading && items[2].Status == DownloadStatus.Downloading);
+    Check(items[1].Status == DownloadStatus.Queued && items[3].Status == DownloadStatus.Queued, "one per queue");
+    Check(items[4].Status == DownloadStatus.Queued, "a deleted queue means Main");
+    s.Current.Queues[0].MaxConcurrent = 2;
+    m.ApplyQueueSettings();
+    await Until(() => items[3].Status == DownloadStatus.Downloading, 2);
+    Check(items[1].Status == DownloadStatus.Queued, "Main is unchanged");
+    Check(m.Withdraw(items[1]) && !m.Withdraw(items[0]), "only waiting items can be withdrawn");
+    await Task.Delay(200);
+    Check(items[1].Status == DownloadStatus.Queued, "withdrawn is not cancelled");
+    foreach (var item in items)
+        m.Cancel(item);
+    files.Throttle = (_, _) => 0;
+});
+
+await Run("per-download and per-queue speed limits", async () =>
+{
+    var (m, s) = NewManager();
+    s.Current.Queues = [new DownloadQueue { Name = "Slow", MaxConcurrent = 2, SpeedLimitKbps = 1024 }];
+    m.ApplyQueueSettings();
+    async Task<double> Time(params DownloadItem[] items)
+    {
+        var clock = Stopwatch.StartNew();
+        foreach (var item in items)
+            await m.EnqueueAsync(item);
+        await Until(() => items.All(i => i.Status == DownloadStatus.Completed), 20);
+        return clock.Elapsed.TotalSeconds;
+    }
+
+    foreach (var name in new[] { "own", "s1", "s2", "free" })
+        files.Files[$"/q4/{name}.bin"] = MakeData(2 * 1024 * 1024, 24);
+    var own = FileItem("/q4/own.bin");
+    own.SpeedLimitKbps = 1024;
+    var ownTime = await Time(own);
+    Check(ownTime is > 1.4 and < 4, $"2 MB at 1 MB/s took {ownTime:0.0} s");
+    var shared = new[] { FileItem("/q4/s1.bin"), FileItem("/q4/s2.bin") };
+    foreach (var item in shared)
+        item.QueueName = "Slow";
+    var sharedTime = await Time(shared);
+    Check(sharedTime is > 3.2 and < 7, $"two 2 MB files sharing 1 MB/s took {sharedTime:0.0} s");
+    var freeTime = await Time(FileItem("/q4/free.bin"));
+    Check(freeTime < 1.4, $"Main is not limited ({freeTime:0.0} s)");
+});
+
+await Run("queue windows: hold, move, delete", async () =>
+{
+    var now = new DateTime(2026, 1, 1, 12, 0, 0);
+    var started = new List<DownloadItem>();
+    var list = new List<DownloadItem>();
+    var set = new QueueSet(i => { started.Add(i); return Task.CompletedTask; }, _ => { }, _ => { }, _ => false, () => list, () => now);
+    var s = new AppSettings
+    {
+        MediaQueue = "Night",
+        Queues = [new DownloadQueue { Name = "Night", StartEnabled = true, StartTime = "22:00", StopEnabled = true, StopTime = "06:00" }]
+    };
+    await set.ConfigureAsync(s);
+    DownloadItem New(DownloadKind kind)
+    {
+        var item = new DownloadItem { Url = "https://e.test/x", Kind = kind };
+        list.Add(item);
+        return item;
+    }
+
+    var video = New(DownloadKind.Video);
+    var file = New(DownloadKind.DirectFile);
+    Check(await set.StartOrHoldAsync(video) && video.QueueName == "Night", "videos go to the media queue and wait");
+    Check(!await set.StartOrHoldAsync(file) && file.QueueName == "", "files go to Main and start");
+    Check(set.HeldCount == 1 && set.NextStart(video).Hour == 22, "next start");
+    await set.MoveAsync(video, "");
+    Check(started.Contains(video) && set.HeldCount == 0, "moving to Main starts it");
+
+    var second = New(DownloadKind.Video);
+    await set.StartOrHoldAsync(second);
+    now = now.AddHours(11);
+    set.Tick();
+    Check(started.Contains(second), "starts when the window opens");
+    now = now.AddHours(12);
+    var third = New(DownloadKind.Video);
+    await set.StartOrHoldAsync(third);
+    s.Queues = [];
+    await set.ConfigureAsync(s);
+    Check(started.Contains(third) && set.HeldCount == 0, "deleting the queue sends its downloads to Main");
+});
+
+await Run("queue windows: rename, delete and move with paused downloads", async () =>
+{
+    var now = new DateTime(2026, 1, 1, 23, 0, 0);
+    var list = new List<DownloadItem>();
+    var started = new List<DownloadItem>();
+    var set = new QueueSet(i => { started.Add(i); return Task.CompletedTask; },
+        i => i.Status = DownloadStatus.Paused, i => i.Status = DownloadStatus.Downloading, _ => false, () => list, () => now);
+    static DownloadQueue Night(string name) => new() { Name = name, StartEnabled = true, StartTime = "22:00", StopEnabled = true, StopTime = "06:00" };
+    var s = new AppSettings { Queues = [Night("Night"), Night("Other")] };
+    await set.ConfigureAsync(s);
+    DownloadItem New(string queue, DownloadStatus status)
+    {
+        var item = new DownloadItem { Url = "https://e.test/x", Kind = DownloadKind.DirectFile, QueueName = queue, Status = status };
+        list.Add(item);
+        return item;
+    }
+
+    var running = New("Night", DownloadStatus.Downloading);
+    var moved = New("Other", DownloadStatus.Downloading);
+    set.Tick();
+    now = now.AddHours(9); // 08:00: closed
+    set.Tick();
+    Check(running is { Status: DownloadStatus.Paused, PausedBySchedule: true } && moved.PausedBySchedule, "the window closes");
+    Check(QueueStore.ToItem(QueueStore.ToSaved(running), "").Status == DownloadStatus.Queued, "restored as waiting, not as paused by hand");
+    var held = New("Night", DownloadStatus.Queued);
+    await set.StartOrHoldAsync(held);
+
+    var renamed = Night("Late");
+    renamed.RenamedFrom = "Night";
+    await set.ConfigureAsync(s = new AppSettings { Queues = [renamed, Night("Other")] });
+    Check(held.QueueName == "Late" && running.QueueName == "Late" && set.IsHeld(held) && !started.Contains(held), "a rename keeps downloads waiting");
+    Check(running.Status == DownloadStatus.Paused, "and paused");
+    await set.MoveAsync(moved, "");
+    Check(moved.Status == DownloadStatus.Downloading, "moving to an open queue goes on");
+    await set.ConfigureAsync(new AppSettings());
+    Check(running.Status == DownloadStatus.Downloading && started.Contains(held), "deleting the queue lets everything go on");
+});
+
+await Run("idle limit rule", () =>
+{
+    Check(IdleDetector.EffectiveLimitKbps(500, true, 5, TimeSpan.FromMinutes(6)) == 0, "idle lifts it");
+    Check(IdleDetector.EffectiveLimitKbps(500, true, 5, TimeSpan.FromMinutes(4)) == 500, "in use keeps it");
+    Check(IdleDetector.EffectiveLimitKbps(500, true, 5, null) == 500, "unknown counts as in use");
+    Check(IdleDetector.EffectiveLimitKbps(500, false, 5, TimeSpan.FromHours(1)) == 500, "option off");
+    if (OperatingSystem.IsWindows())
+        Check(IdleDetector.GetIdleTime() is { } idle && idle >= TimeSpan.Zero && idle < TimeSpan.FromDays(40), "Windows reports an idle time");
+    return Task.CompletedTask;
+});
+
+await Run("saved list: states, cookies stay off the disk, damaged file", () =>
+{
+    var list = new List<DownloadItem>
+    {
+        new() { Url = "https://e.test/run.bin", Kind = DownloadKind.DirectFile, Status = DownloadStatus.Downloading, SpeedLimitKbps = 77, QueueName = "Media" },
+        new() { Url = "https://e.test/pause.bin", Kind = DownloadKind.DirectFile, Status = DownloadStatus.Paused },
+        new() { Url = "https://e.test/login.bin", Kind = DownloadKind.DirectFile, Status = DownloadStatus.Queued, RequestHeaders = new Dictionary<string, string> { ["Cookie"] = "secret=1" } },
+        new() { Url = "https://e.test/done.bin", Kind = DownloadKind.DirectFile, Status = DownloadStatus.Completed },
+        new() { Url = "https://e.test/ig", Kind = DownloadKind.Instagram, InstagramCookieFile = "x" }
+    };
+    using var store = new QueueStore("store-test.json", () => list, unfinishedOnly: true);
+    store.SaveNow();
+    var path = Path.Combine(dataDir, "store-test.json");
+    Check(!File.ReadAllText(path).Contains("secret"), "no cookies on disk");
+    var back = store.Load().Select(x => QueueStore.ToItem(x, "needs browser")).ToList();
+    Check(back.Count == 3, $"unfinished only ({back.Count})");
+    Check(back[0] is { Status: DownloadStatus.Queued, SpeedLimitKbps: 77, QueueName: "Media" } && back[0].Id == list[0].Id, "running → queued");
+    Check(back[1].Status == DownloadStatus.Paused, "paused stays paused");
+    Check(back[2] is { Status: DownloadStatus.Failed, ErrorMessage: "needs browser" }, "cookies needed → failed with the reason");
+    File.WriteAllText(path, "[{broken");
+    Check(store.Load().Count == 0 && Directory.GetFiles(dataDir, "store-test.json.*.bad").Length == 1, "damaged file kept aside");
+    return Task.CompletedTask;
+});
+
+// ---- HTTPS ------------------------------------------------------------------------------------
+
+await Run("HTTPS: same port, stable certificate, plain HTTP rules", async () =>
+{
+    var pfx = Path.Combine(runDir, "cert", "test.pfx");
+    string fingerprint;
+    using (var first = RemoteCertificate.LoadOrCreate(["nas.local"], pfx))
+        fingerprint = RemoteCertificate.Fingerprint(first);
+    using var secure = new RemoteServer(host, token, certificate: RemoteCertificate.LoadOrCreate(null, pfx), linkHost: "nas.local:8443");
+    Check(secure.Fingerprint == fingerprint, "the certificate is kept");
+    Check(secure.PairingLinks() is [var link] && link == $"https://nas.local:8443/#token={token}", "pairing link");
+    Check(secure.TryStart(0, false, out var error), $"start: {error}");
+
+    string? seen = null;
+    using var tls = new HttpClient(new SocketsHttpHandler
+    {
+        SslOptions = { RemoteCertificateValidationCallback = (_, c, _, _) => { seen = RemoteCertificate.Fingerprint(new System.Security.Cryptography.X509Certificates.X509Certificate2(c!)); return true; } }
+    });
+    tls.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    using var list = await tls.GetAsync($"https://127.0.0.1:{secure.Port}/api/v1/downloads");
+    Check(list.StatusCode == HttpStatusCode.OK && seen == fingerprint, $"API over HTTPS {(int)list.StatusCode}");
+    using var local = await paired.GetAsync($"http://127.0.0.1:{secure.Port}/api/v1/downloads");
+    Check(local.StatusCode == HttpStatusCode.OK, "plain HTTP still works on this computer");
+
+    HttpRequestData From(string path) => new("GET", path, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Host"] = "192.168.1.5:45781", ["Authorization"] = "Bearer " + token }, [], "192.168.1.9");
+    var page = await secure.AnswerAsync(From("/"), encrypted: false);
+    Check(page is { StatusCode: 307, Location: "https://192.168.1.5:45781/" }, $"page redirects ({page.StatusCode} {page.Location})");
+    Check((await secure.AnswerAsync(From("/api/v1/downloads"), encrypted: false)).StatusCode == 403, "API refuses plain HTTP from the network");
+    Check((await secure.AnswerAsync(From("/api/v1/downloads"), encrypted: true)).StatusCode == 200, "and accepts HTTPS");
+
+    var server = $"https://127.0.0.1:{secure.Port}";
+    var (unknown, _, hint) = await RunCli(["list", "--server", server, "--token", token]);
+    Check(unknown == 3 && hint.Contains(fingerprint), $"unknown certificate is refused with its fingerprint: {hint}");
+    var (wrong, _, _) = await RunCli(["list", "--server", server, "--token", token, "--fingerprint", new string('0', 64)]);
+    Check(wrong == 3, $"wrong fingerprint → {wrong}");
+    // Without a scheme another computer is only asked over HTTPS; the plain server never sees a request.
+    var (plain, _, plainErr) = await RunCli(["list", "--server", $"{Environment.MachineName}:{remote.Port}", "--token", token]);
+    Check(plain == 3, $"no silent plain HTTP ({plain} {plainErr})");
+    var (right, _, problem) = await RunCli(["list", "--server", server, "--token", token, "--fingerprint", fingerprint]);
+    Check(right == 0, $"right fingerprint → {right} {problem}");
+});
+
+await Run("pairing QR code", () =>
+{
+    var png = RemoteQr.Png($"https://192.168.1.5:45781/#token={token}");
+    Check(png.Length > 200 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G', "PNG");
+    var lines = RemoteQr.Text("https://192.168.1.5/").TrimEnd('\n').Split('\n');
+    Check(lines.Length > 10 && lines.All(l => l.Length == lines[0].Length), "text code is a block");
+    return Task.CompletedTask;
+});
+
+// ---- native messaging -------------------------------------------------------------------------
+
+await Run("native messaging host", async () =>
+{
+    Check(NativeHost.OriginFromArguments(["chrome-extension://abcdefghijklmnopabcdefghijklmnop/", "--parent-window=1"]) == "chrome-extension://abcdefghijklmnopabcdefghijklmnop", "Chromium start");
+    Check(NativeHost.OriginFromArguments(["/x/com.downloadmaster.bridge.json", NativeHost.FirefoxExtensionId]) is not null, "Firefox start");
+    Check(NativeHost.OriginFromArguments(["get", "https://e.test/a"]) is null, "normal start");
+    Check(NativeHost.IsExtensionId(NativeHost.UnpackedExtensionId(runDir)), "unpacked id shape");
+
+    async Task<List<System.Text.Json.Nodes.JsonNode>> Talk(params string[] messages)
+    {
+        using var input = new MemoryStream();
+        foreach (var bytes in messages.Select(Encoding.UTF8.GetBytes))
+        {
+            input.Write(BitConverter.GetBytes(bytes.Length));
+            input.Write(bytes);
+        }
+
+        input.Position = 0;
+        using var output = new MemoryStream();
+        await NativeHost.RunAsync("chrome-extension://abc", input, output, CancellationToken.None);
+        var replies = new List<System.Text.Json.Nodes.JsonNode>();
+        var all = output.ToArray();
+        for (var at = 0; at < all.Length;)
+        {
+            var length = BitConverter.ToInt32(all, at);
+            replies.Add(System.Text.Json.Nodes.JsonNode.Parse(all.AsSpan(at + 4, length))!);
+            at += 4 + length;
+        }
+
+        return replies;
+    }
+
+    var refused = await Talk("""{"id":7,"method":"POST","path":"/activate","body":{"args":["/d","https://e.test"]}}""", "[1]");
+    Check((int?)refused.First(r => (int?)r["id"] == 7)["status"] == 404, "command lines are not relayed");
+    Check(refused.Any(r => r["id"] is null && (int?)r["status"] == 400), "junk answered");
+
+    using var bridge = new LocalBridgeServer(() => new BridgeStatus { Version = "9.9.9" });
+    BridgeDownloadRequest? caught = null;
+    bridge.DownloadRequested += r => caught = r;
+    if (!bridge.TryStart(out var error))
+    {
+        Console.WriteLine($"       (relay skipped: {error})");
+        return;
+    }
+
+    var replies = await Talk(
+        """{"id":1,"method":"GET","path":"/status?ext=2.3.0"}""",
+        """{"id":2,"method":"POST","path":"/download","body":{"url":"https://e.test/f.zip","cookies":"a=b"}}""",
+        """{"id":3,"method":"POST","path":"/cookies","body":{"domain":"instagram.com","cookies":[]}}""",
+        """{"id":4,"method":"START"}""");
+    System.Text.Json.Nodes.JsonNode Reply(int id) => replies.Single(r => (int?)r["id"] == id);
+    Check((int?)Reply(1)["status"] == 200 && (string?)Reply(1)["body"]!["version"] == "9.9.9", "status relayed");
+    Check((int?)Reply(2)["status"] == 202 && caught is { Url: "https://e.test/f.zip", Cookies: "a=b" }, "download relayed");
+    Check((int?)Reply(3)["status"] == 409, "app's refusals come back");
+    Check((int?)Reply(4)["status"] == 200, "START with the app running");
+    Check(bridge.ExtensionVersion == "2.3.0", "counts as the extension");
+});
+
 // ---- the real CLI process ------------------------------------------------------------------
 
 await Run("downloadmaster-cli get downloads and prints the path", async () =>
@@ -466,6 +800,106 @@ await Run("downloadmaster-cli exit codes", async () =>
     Check(help == 0 && helpOut.Contains("serve"), "help");
 });
 
+await Run("get continues a killed download; --restart and changed files", async () =>
+{
+    var data = MakeData(6 * 1024 * 1024, seed: 31);
+    const string path = "/cli/resume.bin";
+    files.Files[path] = data;
+    files.LastModified[path] = "Wed, 01 Jan 2025 10:00:00 GMT";
+    var outDir = Path.Combine(runDir, "cli-resume");
+
+    async Task Interrupt()
+    {
+        files.Throttle = (p, _) => p == path ? 256 * 1024 : 0;
+        using var process = StartCli(["get", files.Url(path), "-o", outDir, "-c", "4", "-q"]);
+        await Until(() => SavedBytes() > 1024 * 1024, 20);
+        process.Kill();
+        await process.WaitForExitAsync();
+        files.Throttle = (_, _) => 0;
+    }
+
+    long SavedBytes() => FileDownloadStateStore.FindStates(files.Url(path)).Select(x => x.Segments.Sum(g => g.Downloaded)).DefaultIfEmpty(0).Max();
+
+    await Interrupt();
+    var before = files.BytesSent;
+    var (code, stdout, stderr) = await RunCli(["get", files.Url(path), "-o", outDir]);
+    var target = Path.Combine(outDir, "resume.bin");
+    Check(code == 0 && stderr.Contains("Continuing resume.bin"), $"exit {code}: {stderr}");
+    Check(stdout.Trim() == target && Sha(File.ReadAllBytes(target)) == Sha(data), "content matches");
+    Check(files.BytesSent - before < data.Length - 512 * 1024, $"only the rest was fetched ({files.BytesSent - before} of {data.Length})");
+    Check(!Directory.GetFiles(outDir, "*.part").Any(), "no .part left");
+
+    File.Delete(target);
+    await Interrupt();
+    files.LastModified[path] = "Thu, 02 Jan 2025 10:00:00 GMT";
+    data[5] ^= 1;
+    var (changed, _, why) = await RunCli(["get", files.Url(path), "-o", outDir, "-q"]);
+    Check(changed == 1 && why.Contains("different file"), $"a changed file is not mixed ({changed}: {why})");
+    var (restart, restartOut, restartErr) = await RunCli(["get", files.Url(path), "-o", outDir, "-q", "--restart"]);
+    Check(restart == 0 && Sha(File.ReadAllBytes(restartOut.Trim())) == Sha(data), $"--restart {restart} {restartErr}");
+});
+
+await Run("serve: pause, resume, cancel, and the queue survives a kill", async () =>
+{
+    files.Throttle = (p, _) => p.StartsWith("/srv/") ? 200 * 1024 : 0;
+    var data = MakeData(3 * 1024 * 1024, seed: 32);
+    foreach (var name in new[] { "a", "b", "c" })
+        files.Files[$"/srv/{name}.bin"] = data;
+    var serveDir = Path.Combine(runDir, "serve");
+    var port = FreePort();
+    const string serveToken = "0123456789abcdef0123456789abcdef";
+    string[] serve = ["serve", "-p", $"{port}", "-o", serveDir, "--token", serveToken, "--https"];
+    string[] to = ["-p", $"{port}", "--token", serveToken];
+    using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", serveToken);
+    async Task<List<RemoteDownload>> List()
+    {
+        try { return await client.GetFromJsonAsync("api/v1/downloads", RemoteJsonContext.Default.ListRemoteDownload) ?? []; }
+        catch (HttpRequestException) { return []; }
+    }
+
+    async Task<RemoteDownload> Row(string name) => (await List()).First(d => d.Url.EndsWith($"/{name}.bin"));
+
+    var server = StartCli(serve);
+    try
+    {
+        await UntilAsync(async () => { try { using var r = await client.GetAsync("/"); return r.IsSuccessStatusCode; } catch (HttpRequestException) { return false; } });
+        foreach (var name in new[] { "a", "b", "c" })
+            (await client.PostAsJsonAsync("api/v1/downloads", new RemoteAddRequest { Url = files.Url($"/srv/{name}.bin") }, RemoteJsonContext.Default.RemoteAddRequest)).Dispose();
+        await UntilAsync(async () => (await List()).Count(d => d.Progress > 3) == 3);
+        var b = (await Row("b")).Id;
+        var (paused, _, pauseErr) = await RunCli(["pause", b[..8], .. to]);
+        Check(paused == 0 && (await Row("b")).Status == "Paused", $"pause {paused} {pauseErr}");
+        Check((await RunCli(["pause", b[..8], .. to])).Code == 1, "pausing twice is an error");
+        Check((await RunCli(["resume", b[..8], .. to])).Code == 0 && (await Row("b")).Status == "Downloading", "resume");
+        Check((await RunCli(["pause", b[..8], .. to])).Code == 0, "pause again");
+        Check((await RunCli(["cancel", (await Row("c")).Id[..8], .. to])).Code == 0 && (await Row("c")).Status == "Cancelled", "cancel");
+        Check((await RunCli(["cancel", "ffffffffffff", .. to])).Code == 2, "unknown id");
+        await Task.Delay(1500); // the list is written within about a second
+        server.Kill();
+        await server.WaitForExitAsync();
+        server.Dispose();
+
+        files.Throttle = (_, _) => 0;
+        var before = files.BytesSent;
+        server = StartCli(serve);
+        await UntilAsync(async () => (await List()).Any(d => d.Status == "Completed"), 20);
+        Check((await List()).Count == 3, "all three are back");
+        Check((await Row("a")).Status == "Completed" && Sha(File.ReadAllBytes(Path.Combine(serveDir, "a.bin"))) == Sha(data), "the running one finished");
+        Check(files.BytesSent - before < data.Length, $"from where it stopped ({files.BytesSent - before})");
+        Check((await Row("b")).Status == "Paused" && (await Row("c")).Status == "Cancelled", "paused and cancelled stay so");
+        Check((await RunCli(["resume", b[..8], .. to])).Code == 0, "resume the restored one");
+        await UntilAsync(async () => (await Row("b")).Status == "Completed", 15);
+        Check(Sha(File.ReadAllBytes(Path.Combine(serveDir, "b.bin"))) == Sha(data), "content matches");
+    }
+    finally
+    {
+        files.Throttle = (_, _) => 0;
+        try { server.Kill(); } catch { }
+        server.Dispose();
+    }
+});
+
 Console.WriteLine();
 Console.WriteLine($"{passed} passed, {failures.Count} failed");
 foreach (var failure in failures)
@@ -507,6 +941,55 @@ static void ExpectUsage(string[] args, string what)
     }
 
     throw new Exception($"{what} should be a usage error");
+}
+
+(DownloadManager Manager, SettingsService Settings) NewManager()
+{
+    var s = new SettingsService();
+    s.Load();
+    s.Current.FileDownloadConnections = 2;
+    s.Current.SpeedLimitKbps = 0;
+    return (new DownloadManager(s) { ComputeChecksums = false }, s);
+}
+
+DownloadItem FileItem(string path) =>
+    ManagerRemoteHost.CreateItem(files.Url(path), Path.Combine(runDir, "queues"), null, false, new AppSettings { FileDownloadConnections = 2 });
+
+static Task Until(Func<bool> condition, int seconds = 10) => UntilAsync(() => Task.FromResult(condition()), seconds);
+
+static async Task UntilAsync(Func<Task<bool>> condition, int seconds = 10)
+{
+    var clock = Stopwatch.StartNew();
+    while (!await condition())
+    {
+        if (clock.Elapsed.TotalSeconds > seconds)
+            throw new Exception($"timed out after {seconds} s");
+        await Task.Delay(50);
+    }
+}
+
+static int FreePort()
+{
+    var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+    listener.Stop();
+    return port;
+}
+
+Process StartCli(string[] cliArgs)
+{
+    var info = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+    info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "downloadmaster-cli.dll"));
+    foreach (var arg in cliArgs)
+        info.ArgumentList.Add(arg);
+    info.Environment[AppPaths.DataDirVariable] = dataDir;
+    var process = Process.Start(info)!;
+    process.OutputDataReceived += (_, _) => { };
+    process.ErrorDataReceived += (_, _) => { };
+    process.BeginOutputReadLine();
+    process.BeginErrorReadLine();
+    return process;
 }
 
 async Task<(int Code, string Out, string Err)> RunCli(string[] cliArgs)

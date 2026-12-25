@@ -6,7 +6,7 @@
 
 An IDM-style download manager and media converter for **Windows, macOS and Linux**. Downloads videos from
 1000+ sites (yt-dlp), Instagram profiles, and direct files over multiple connections; catches downloads and
-videos straight from your browser with a Chrome / Edge extension; converts video, images, audio and text-to-speech.
+videos straight from your browser with an extension that also works on its own; converts video, images, audio and text-to-speech.
 Ships as one standalone app — nothing else to install.
 
 ---
@@ -48,14 +48,16 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 - **"New download caught"** window pops up on top of the browser, even while the app sits in the tray
 - **Download button on videos** — hover a video to send the page (yt-dlp, best quality) or a detected **HLS / DASH / MP4** stream
 - **Refresh download address** — if a link expired, start it again in the browser and the app continues the old `.part` file
-- Download direct links and detected audio or video files with the desktop app closed. The extension popup shows progress and lets you pause, resume, cancel or reveal files. Page extraction, HLS and DASH still require the desktop app.
+- **Works without the desktop app**: direct files, and **HLS / DASH** videos with a quality choice, parallel parts and AES-128, joined into one `.mp4` (or `.ts`) in the browser. DRM-protected and live streams are refused; downloading a whole page (yt-dlp) needs the app
+- **Right-click** a link, video, audio or image → *Download with DownloadMaster*
+- **Firefox** build (new, not yet tried in Firefox itself)
 - **Install from the app**: tray menu or Settings → *Browser extension…* (see [src/browser-extension/README.md](src/browser-extension/README.md))
 
 ### Files (IDM-style engine)
 - Direct http/https links and public **Google Drive** links
-- **Up to 16 connections** with **dynamic segment splitting** — finished connections take over the slowest part
+- **Up to 32 connections** (16 in the app's menus, 32 with the command line) with **dynamic segment splitting** — finished connections take over the slowest part
 - **Per-connection progress bar**, pause / resume, crash-safe resume (state saved every second)
-- **Global speed limiter** (tray: Unlimited / 2 MB/s / 500 KB/s)
+- **Speed limits**: global (tray: Unlimited / 2 MB/s / 500 KB/s), per queue and per download (*⋯* on the download); the global one can lift itself while you are away from the computer
 - **SHA-256** shown after each download (*Copy SHA-256*)
 - **Batch download** with patterns like `https://example.com/part_[01-20].rar`, `img_[a-f].jpg`, `[1-100:5]`
 - **Category folders** (optional): Video, Music, Programs, Compressed, Documents, Images, Other
@@ -73,7 +75,9 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 - Cookies: sync from Chrome / Edge / Brave / Firefox / Chromium, paste from DevTools, or clear
 
 ### Queue & automation
+- **Named queues** (Settings → *Download queues…*): each with its own number of downloads at once, speed limit and daily window; choose one for new videos, move downloads with *⋯*
 - **Scheduler**: start downloads at / pause downloads at a time of day
+- **The list survives a restart**: unfinished downloads come back stopped, ready to resume; scheduled ones wait for their window. Browser cookies are never written to disk, so a download that needs your login asks you to start it again in the browser and then continues the same file
 - **When all downloads finish**: nothing, sleep, shut down or quit (60-second countdown with Cancel)
 - **Clipboard monitor**: copy a download link → the "download caught" window opens
 - **Start with the OS** in the tray (Windows, macOS, Linux)
@@ -107,6 +111,7 @@ Open [Releases](https://github.com/mothannakhzaleh/DownloadMaster/releases) and 
 | Debian / Ubuntu x64 | `DownloadMaster-v*-linux-x64.deb` | `sudo apt install ./DownloadMaster-v*-linux-x64.deb`, then start it from the app menu or run `downloadmaster` |
 | Linux x64 (any) | `DownloadMaster-v*-linux-x64.tar.gz` | `tar -xzf DownloadMaster-v*-linux-x64.tar.gz`, then `./DownloadMaster` |
 | Browser extension | `DownloadMaster-v*-browser-extension.zip` | Also bundled with the app — use *Install browser extension…* |
+| Firefox extension | `DownloadMaster-v*-browser-extension-firefox.zip` | Not signed yet: load it from `about:debugging` → *Load Temporary Add-on* |
 
 Nothing else to install: each package contains the app, **yt-dlp**, **FFmpeg** and the browser extension.
 
@@ -147,29 +152,58 @@ downloadmaster-cli get "https://www.youtube.com/watch?v=…" --quality 720p   # 
 downloadmaster-cli add https://example.com/file.zip                        # hand over to the running app
 downloadmaster-cli serve --network                                          # headless server + phone page
 downloadmaster-cli list                                                     # downloads of a running server
+downloadmaster-cli pause 3f2a91bc                                           # or resume / cancel, with an id from list
 ```
 
 `get` options: `-o` folder, `-n` file name, `-c` connections, `-l` speed limit (KB/s), `-H "Cookie: …"`, `--video`,
-`--quality`, `--format`, `--sha256`, `-q`. Exit codes: `0` ok, `1` failed, `2` bad arguments, `3` app/server not
+`--quality`, `--format`, `--sha256`, `-q`. Running the same `get` again continues an unfinished file in that folder
+(`--restart` starts over). Exit codes: `0` ok, `1` failed, `2` bad arguments, `3` app/server not
 reachable, `130` cancelled (Ctrl+C keeps the partial file). Run `downloadmaster-cli --help` for everything.
 
 The app itself also accepts the classic download-manager switches, so other programs can hand over links:
 `DownloadMaster /d <url> [/p <folder>] [/f <file name>] [/n]` (`/n` = start without the confirmation window) and
 `DownloadMaster /s` (resume all). A second launch passes them to the running instance.
 
+`downloadmaster-cli native-host install` registers a helper the browser extension can use when the browser or a
+security program blocks its connection to `127.0.0.1`. Extension not installed from the app's own folder? Add
+`--extension-id <id>` with the id from the browser's extensions page. `native-host uninstall` removes it.
+
 ### Remote control (phone, other computers, headless server)
 
-- **From the desktop app:** Settings → **Remote access** → turn it on (optionally *on my home network*). Open the
-  pairing link on your phone: a page to add links and watch, pause, resume or cancel downloads.
+- **From the desktop app:** Settings → **Remote access** → turn it on (optionally *on my home network*). Scan the
+  QR code or open the pairing link on your phone: a page to add links and watch, pause, resume or cancel downloads.
 - **Without a desktop** (NAS, server, spare PC): `downloadmaster-cli serve --network` runs the same queue, the
   phone page and the browser-extension bridge without a window. It prints the pairing link; `--new-token` unpairs
-  every device. Stop it with Ctrl+C or `SIGTERM` (works under systemd / Docker / launchd).
+  every device. Stop it with Ctrl+C or `SIGTERM` (works under systemd / Docker / launchd). Its list is kept in the
+  data folder: after a restart or crash, interrupted downloads continue and paused ones stay paused. The server uses
+  the queues' limits but not their daily windows.
 - **Security:** off by default; every API call needs the pairing token (wrong tokens lock the client out for two
-  minutes); remote clients can only save inside the save folder and never see local paths. The connection is plain
-  HTTP, so use it on a network you trust, and keep the pairing link private.
+  minutes); remote clients can only save inside the save folder and never see local paths. Keep the pairing link private.
+- **HTTPS** is on for new installations, with a certificate this computer makes itself. The phone warns once: compare
+  the fingerprint shown next to the link, then continue. Plain HTTP then only works on the computer itself. If you
+  already used remote access before HTTPS existed, it stays off until you turn on *Encrypt the connection* (paired
+  devices must open the new link). `serve --https` / `--http` overrides the setting. To reach an HTTPS server from
+  another computer: `downloadmaster-cli list --server nas:45781 --token … --fingerprint …`
+  (type `http://nas:45781` for a server without HTTPS).
 - **API** (`Authorization: Bearer <token>`, default port `45781`): `GET /api/v1/downloads`,
   `POST /api/v1/downloads {url, folder?, name?, video?}`, `POST /api/v1/downloads/{id}/pause|resume|cancel`,
   `DELETE /api/v1/downloads/{id}`, `GET /api/v1/info`.
+
+### Docker
+
+The headless server with yt-dlp and FFmpeg inside (amd64 and arm64):
+
+```bash
+docker build -f packaging/docker/Dockerfile -t downloadmaster .
+docker run -d --name downloadmaster -p 45781:45781 \
+  -v downloadmaster-data:/data -v downloadmaster-files:/downloads \
+  downloadmaster serve --network -o /downloads --link-host 192.168.1.5:45781   # your server's address
+docker logs downloadmaster                                                      # pairing link and fingerprint
+```
+
+`/data` holds the settings, pairing token, certificate and list; `/downloads` the files. The program runs as user id
+1654; a host folder mounted instead of a volume must be writable for it (or add `--user "$(id -u):$(id -g)"`).
+Rebuild with `--pull --no-cache` now and then to get the current yt-dlp.
 
 ### Requirements
 
@@ -200,6 +234,7 @@ All scripts live in [`scripts/`](scripts/) (`.bat` for Windows, `.sh` for Linux 
 | `run` | Build and start the app (`run.bat --sandbox` keeps settings and downloads in `test-output/`) |
 | `test` | Run every regression test project in `tests/` (writes only to `test-output/`) |
 | `publish` | **Ready-to-run build in `ship/<rid>/`** — single exe + `tools/` + `browser-extension/` |
+| `build-extension.mjs` | `node scripts/build-extension.mjs` → Chrome and Firefox builds in `ship/extension/` |
 | `clean.bat` | Remove `bin/`, `obj/`, `test-output/` and `ship/` |
 | `release-github.bat` | Local Windows-only release upload (the normal path is GitHub Actions, below) |
 | `screenshots.ps1` | Regenerate the README screenshots from the `ship` build |
@@ -242,7 +277,7 @@ Official builds run on **GitHub-hosted runners**, not your machine.
 
 | Workflow | Trigger | What it does |
 |----------|---------|--------------|
-| [`ci.yml`](.github/workflows/ci.yml) | Every push and pull request | Builds on Windows, Linux and macOS; runs the image and download-engine regression tests; checks the browser extension; uploads a 7-day build artifact |
+| [`ci.yml`](.github/workflows/ci.yml) | Every push and pull request | Builds on Windows, Linux and macOS; runs the image and download-engine regression tests; checks the browser extension; builds and tries the Docker image; uploads a 7-day build artifact |
 | [`release.yml`](.github/workflows/release.yml) — nightly | Every push to `master` (code changes) | Same packages as a release, published to the single `nightly` release (replaced each time; a pre-release until green) |
 | [`promote-nightly.yml`](.github/workflows/promote-nightly.yml) | CI or Release finished on `master` | Marks the nightly as the latest release once CI and Release both passed for its commit |
 | [`release.yml`](.github/workflows/release.yml) — release | Push of a `v*` tag (or manual run) | Standalone builds for `win-x64`, `linux-x64`, `osx-arm64`, `osx-x64` with yt-dlp + FFmpeg, macOS `.app`, the extension zip, checksums, and the GitHub Release |
@@ -266,7 +301,8 @@ come from [`docs/release-notes-template.md`](docs/release-notes-template.md) plu
 | Windows | `%AppData%\DownloadMaster\` |
 | macOS / Linux | `~/.config/DownloadMaster/` |
 
-Holds `settings.json`, download resume state (`file-downloads/`), Instagram cookies (`instagram-cookies.txt`, never
+Holds `settings.json`, the unfinished downloads (`queue.json`, `server-queue.json`), download resume state (`file-downloads/`),
+the remote-access certificate (`remote-certificate.pfx`, private), Instagram cookies (`instagram-cookies.txt`, never
 committed) and the installed copy of the browser extension. Set `DOWNLOADMASTER_DATA_DIR` to use another folder
 (the test scripts use `test-output/`).
 
@@ -278,7 +314,8 @@ committed) and the installed copy of the browser extension. Set `DOWNLOADMASTER_
 ├── src/
 │   ├── DownloadMaster/       Avalonia app (.NET 10) — see docs/STRUCTURE.md
 │   └── browser-extension/    Chrome / Edge MV3 extension
-├── tests/                    ImageConversion.Regression, DownloadEngine.Regression
+├── tests/                    ImageConversion, DownloadEngine and Cli regressions, extension tests
+├── packaging/                Windows installer, Linux menu entry, Docker image
 ├── scripts/                  build / run / test / publish / setup-tools / release (.bat + .sh)
 ├── docs/
 │   ├── images/               README screenshots

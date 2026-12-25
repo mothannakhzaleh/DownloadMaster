@@ -50,6 +50,60 @@ public static class FileDownloadStateStore
         }
     }
 
+    /// <summary>Saved states of a link, newest first.</summary>
+    public static IEnumerable<FileDownloadState> FindStates(string url)
+    {
+        if (!Directory.Exists(StoreDirectory))
+            yield break;
+
+        foreach (var file in new DirectoryInfo(StoreDirectory).EnumerateFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc))
+        {
+            FileDownloadState? state = null;
+            try
+            {
+                var id = Path.GetFileNameWithoutExtension(file.Name);
+                state = Load(id) is { } loaded && loaded.Id == id && string.Equals(loaded.Url, url, StringComparison.Ordinal) ? loaded : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // being written right now
+            }
+
+            if (state is not null)
+                yield return state;
+        }
+    }
+
+    /// <summary>
+    /// The newest unfinished download of <paramref name="url"/> into <paramref name="folder"/> (and with
+    /// <paramref name="fileName"/>, when given) whose partial file is still there and not in use by another
+    /// program. Null when there is nothing to continue.
+    /// </summary>
+    public static FileDownloadState? FindResumable(string url, string folder, string? fileName)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var wantedFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        foreach (var state in FindStates(url))
+        {
+            try
+            {
+                if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(state.OutputPath)), wantedFolder, comparison)
+                    || (fileName is not null && !string.Equals(Path.GetFileName(state.OutputPath), fileName, comparison)))
+                    continue;
+
+                // Exclusive open: fails when it is missing or the app is downloading into it right now.
+                using var _ = new FileStream(state.PartPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                return state;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // not usable: look further
+            }
+        }
+
+        return null;
+    }
+
     public static void Save(FileDownloadState state)
     {
         var json = JsonSerializer.Serialize(state, JsonOptions);

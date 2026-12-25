@@ -40,6 +40,7 @@ public sealed class SettingsService
             {
                 var json = File.ReadAllText(SettingsPath);
                 Current = JsonSerializer.Deserialize<AppSettings>(json) ?? CreateDefault();
+                Normalize(json);
             }
             else
             {
@@ -49,6 +50,8 @@ public sealed class SettingsService
         catch
         {
             Current = CreateDefault();
+            // Defaults are about to replace it: keep the unreadable file so nothing is lost for good.
+            try { File.Copy(SettingsPath, SettingsPath + ".bad", overwrite: true); } catch { }
         }
 
         if (string.IsNullOrWhiteSpace(Current.DefaultSavePath))
@@ -64,8 +67,29 @@ public sealed class SettingsService
         Directory.CreateDirectory(SettingsDir);
         Directory.CreateDirectory(settings.DefaultSavePath);
         var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(SettingsPath, json);
+        // Write-then-rename: a crash or full disk never leaves half a settings file.
+        var temp = SettingsPath + ".tmp";
+        // The file holds the pairing token: readable by this user only.
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using (var writer = new StreamWriter(temp, options))
+            writer.Write(json);
+        File.Move(temp, SettingsPath, overwrite: true);
         ToolLocator.ConfigureBundled();
+    }
+
+    private void Normalize(string json)
+    {
+        // Devices already paired over HTTP (before HTTPS existed) keep working until the user turns it on.
+        if (!string.IsNullOrWhiteSpace(Current.RemoteAccessToken)
+            && !json.Contains($"\"{nameof(AppSettings.RemoteAccessHttps)}\"", StringComparison.Ordinal))
+            Current.RemoteAccessHttps = false;
+
+        Current.Queues = (Current.Queues ?? [])
+            .Where(q => !string.IsNullOrWhiteSpace(q?.Name))
+            .DistinctBy(q => q.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     private static AppSettings CreateDefault() => new()

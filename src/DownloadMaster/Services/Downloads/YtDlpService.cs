@@ -36,7 +36,7 @@ public sealed partial class YtDlpService
             AppendBrowserHeaders(headerArgs, requestHeaders);
             args += headerArgs.ToString();
         }
-        args += $" --dump-single-json --skip-download \"{url}\"";
+        args += $" --dump-single-json --skip-download {QuoteArgument(url)}";
         var json = await RunCaptureAsync(args, ct);
         json = ExtractJsonPayload(json);
         using var doc = JsonDocument.Parse(json);
@@ -77,7 +77,8 @@ public sealed partial class YtDlpService
         AppSettings settings,
         IProgress<DownloadProgressReport>? progress,
         InstagramCookieSession? instagram = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        int? speedLimitKbps = null)
     {
         EnsureYtDlp();
         Directory.CreateDirectory(item.SaveFolder);
@@ -106,13 +107,17 @@ public sealed partial class YtDlpService
             args.Append($" --playlist-items {playlistItem}");
         args.Append(" --newline --no-warnings --continue");
         args.Append($" -f \"{format}\"");
-        args.Append($" -o \"{output}\"");
+        args.Append(" -o ").Append(QuoteArgument(output));
+        // Report the finished file ourselves: "newest file in the folder" is wrong while others download too.
+        args.Append(" --encoding utf-8 --no-quiet --progress --no-simulate --print ")
+            .Append(QuoteArgument($"after_move:{FinishedFilePrefix}%(filepath)s"));
         if (settings.DownloadSubtitles)
             args.Append(" --write-subs --write-auto-subs");
-        if (settings.SpeedLimitKbps > 0)
-            args.Append($" --limit-rate {settings.SpeedLimitKbps}K");
+        var limit = speedLimitKbps ?? settings.SpeedLimitKbps;
+        if (limit > 0)
+            args.Append($" --limit-rate {limit}K");
         AppendBrowserHeaders(args, item.RequestHeaders);
-        args.Append($" \"{item.Url}\"");
+        args.Append(' ').Append(QuoteArgument(item.Url));
 
         await RunWithProgressAsync(args.ToString(), item, progress, ct);
     }
@@ -133,9 +138,9 @@ public sealed partial class YtDlpService
         }
     }
 
-    /// <summary>Quotes one argument using the rules .NET uses to split Process.Arguments on every OS.</summary>
     private const char Backslash = (char)92;
 
+    /// <summary>Quotes one argument using the rules .NET uses to split Process.Arguments on every OS.</summary>
     private static string QuoteArgument(string value)
     {
         var sb = new StringBuilder("\"");
@@ -240,13 +245,18 @@ public sealed partial class YtDlpService
         };
 
         process.Start();
+        // Cancelling must stop yt-dlp (and the ffmpeg it started), not just stop listening to it.
+        using var killOnCancel = ct.Register(() => KillQuietly(process));
         var stderr = new StringBuilder();
+        string? finishedFile = null;
 
         var readOut = Task.Run(async () =>
         {
             while (await process.StandardOutput.ReadLineAsync(ct) is { } line)
             {
-                if (TryParseProgress(line, out var report))
+                if (line.StartsWith(FinishedFilePrefix, StringComparison.Ordinal))
+                    finishedFile = line[FinishedFilePrefix.Length..].Trim();
+                else if (TryParseProgress(line, out var report))
                     progress?.Report(report);
             }
         }, ct);
@@ -263,7 +273,24 @@ public sealed partial class YtDlpService
         if (process.ExitCode != 0)
             throw new InvalidOperationException(stderr.ToString().Trim());
 
-        item.OutputPath = FindLatestFile(item.SaveFolder) ?? item.OutputPath;
+        item.OutputPath = File.Exists(finishedFile)
+            ? finishedFile
+            : FindLatestFile(item.SaveFolder) ?? item.OutputPath;
+    }
+
+    private const string FinishedFilePrefix = "DownloadMaster-file:";
+
+    private static void KillQuietly(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // already gone
+        }
     }
 
     private static string? FindLatestFile(string folder)
@@ -298,16 +325,24 @@ public sealed partial class YtDlpService
         using var process = Process.Start(new ProcessStartInfo
         {
             FileName = ToolLocator.YtDlpExecutable!,
-            Arguments = arguments,
+            Arguments = "--encoding utf-8 " + arguments,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
-            CreateNoWindow = true
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
         }) ?? throw new InvalidOperationException("Failed to start yt-dlp");
 
-        var output = await process.StandardOutput.ReadToEndAsync(ct);
-        var error = await process.StandardError.ReadToEndAsync(ct);
+        using var killOnCancel = ct.Register(() => KillQuietly(process));
+        // Both at once: a full stderr pipe would otherwise block yt-dlp for good.
+        var readOutput = process.StandardOutput.ReadToEndAsync(ct);
+        var readError = process.StandardError.ReadToEndAsync(ct);
+        await Task.WhenAll(readOutput, readError);
+        var output = await readOutput;
+        var error = await readError;
         await process.WaitForExitAsync(ct);
+        ct.ThrowIfCancellationRequested(); // killed by us: not an error of yt-dlp
 
         if (process.ExitCode != 0)
             throw new InvalidOperationException(error.Trim());

@@ -1,0 +1,8 @@
+*
+!Directory.Build.props
+!src
+src/browser-extension
+src/DownloadMaster/tools
+**/bin
+**/obj
+**/*.user

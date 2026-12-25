@@ -74,6 +74,8 @@ public static class DownloadAddressRefresh
             state.Url = newUrl;
             // Empty = resolve again on resume (e.g. a Google Drive page link → its file link).
             state.DownloadUrl = string.Empty;
+            // Another mirror may report another date for the same file; the size check still applies.
+            state.LastModified = null;
             FileDownloadStateStore.Save(state);
         }
 

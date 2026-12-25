@@ -17,6 +17,8 @@ public partial class SettingsWindow : Window
     private readonly AutoStartService _autoStart;
     private readonly bool _autoStartWasEnabled;
     private string? _newRemoteToken;
+    private List<DownloadQueue> _queues = [];
+    private string _mediaQueue = string.Empty;
 
     public AppSettings? ResultSettings { get; private set; }
 
@@ -64,6 +66,11 @@ public partial class SettingsWindow : Window
         SchedulerStartBox.Text = s.SchedulerStartTime;
         SchedulerStopCheck.IsChecked = s.SchedulerStopEnabled;
         SchedulerStopBox.Text = s.SchedulerStopTime;
+        _queues = s.Queues;
+        _mediaQueue = s.MediaQueue;
+        IdleLimitCheck.IsChecked = s.SpeedLimitOnlyWhenInUse;
+        IdleMinutesBox.Value = Math.Clamp(s.SpeedLimitIdleMinutes, 1, 240);
+        RemoteHttpsCheck.IsChecked = s.RemoteAccessHttps;
         RemoteEnabledCheck.IsChecked = s.RemoteAccessEnabled;
         RemoteNetworkCheck.IsChecked = s.RemoteAccessOnNetwork;
         RemotePortBox.Text = s.RemoteAccessPort.ToString();
@@ -98,6 +105,11 @@ public partial class SettingsWindow : Window
         RemoteHeader.Text = _loc.Get("SettingsRemoteHeader");
         RemoteEnabledText.Text = _loc.Get("SettingsRemoteEnabled");
         RemoteNetworkText.Text = _loc.Get("SettingsRemoteNetwork");
+        QueuesButton.Content = _loc.Get("SettingsQueues");
+        IdleLimitCheck.Content = _loc.Get("SettingsIdleLimit");
+        IdleMinutesLabel.Text = _loc.Get("SettingsIdleMinutes");
+        RemoteHttpsCheck.Content = _loc.Get("SettingsRemoteHttps");
+        Avalonia.Automation.AutomationProperties.SetName(RemoteQrImage, _loc.Get("SettingsRemoteQr"));
         RemotePortLabel.Text = _loc.Get("SettingsRemotePort");
         RemoteCopyButton.Content = _loc.Get("SettingsRemoteCopyLink");
         RemoteNewTokenButton.Content = _loc.Get("SettingsRemoteNewToken");
@@ -118,6 +130,13 @@ public partial class SettingsWindow : Window
 
     private void BrowserExtensionButton_Click(object? sender, RoutedEventArgs e) =>
         (Avalonia.Application.Current as App)?.ShowExtensionInstaller();
+
+    private async void QueuesButton_Click(object? sender, RoutedEventArgs e)
+    {
+        var dialog = new QueuesWindow(_queues, _mediaQueue, _loc);
+        if (await dialog.ShowDialog<bool>(this) && dialog.Result is { } result)
+            (_queues, _mediaQueue) = result;
+    }
 
     private async void SaveButton_Click(object? sender, RoutedEventArgs e)
     {
@@ -143,6 +162,11 @@ public partial class SettingsWindow : Window
         result.RemoteAccessEnabled = RemoteEnabledCheck.IsChecked == true;
         result.RemoteAccessOnNetwork = RemoteNetworkCheck.IsChecked == true;
         result.RemoteAccessPort = remotePort;
+        result.RemoteAccessHttps = RemoteHttpsCheck.IsChecked == true;
+        result.Queues = _queues;
+        result.MediaQueue = _mediaQueue;
+        result.SpeedLimitOnlyWhenInUse = IdleLimitCheck.IsChecked == true;
+        result.SpeedLimitIdleMinutes = (int)(IdleMinutesBox.Value ?? 5);
         if (_newRemoteToken is not null)
             result.RemoteAccessToken = _newRemoteToken;
         result.DefaultSavePath = SavePathBox.Text?.Trim() ?? string.Empty;
@@ -198,6 +222,18 @@ public partial class SettingsWindow : Window
         RemoteLinkText.Text = string.Join(Environment.NewLine, links);
         RemoteLinkText.IsVisible = links.Count > 0;
         RemoteCopyButton.IsVisible = links.Count > 0;
+
+        // A code only helps another device, so not for a server that listens on this computer alone.
+        var showCode = links.Count > 0 && _original.RemoteAccessOnNetwork;
+        if (showCode)
+        {
+            using var png = new MemoryStream(Services.Remote.RemoteQr.Png(links[0]));
+            RemoteQrImage.Source = new Avalonia.Media.Imaging.Bitmap(png);
+        }
+
+        RemoteQrBorder.IsVisible = showCode;
+        RemoteFingerprintText.IsVisible = showCode && app?.RemoteFingerprint is not null;
+        RemoteFingerprintText.Text = string.Format(_loc.Get("SettingsRemoteFingerprint"), app?.RemoteFingerprint);
     }
 
     private async void RemoteCopyButton_Click(object? sender, RoutedEventArgs e)
@@ -214,6 +250,8 @@ public partial class SettingsWindow : Window
     {
         _newRemoteToken = Services.Remote.RemoteSecurity.NewToken();
         RemoteLinkText.IsVisible = false;
+        RemoteQrBorder.IsVisible = false;
+        RemoteFingerprintText.IsVisible = false;
         RemoteCopyButton.IsVisible = false;
         RemoteStatusText.Text = _loc.Get("SettingsRemoteTokenChanged");
     }

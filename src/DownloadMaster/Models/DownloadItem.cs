@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
+using DownloadMaster.Services;
 
 namespace DownloadMaster.Models;
 
@@ -20,6 +21,7 @@ public sealed class DownloadItem : INotifyPropertyChanged
     private string _sha256 = string.Empty;
     private bool _isComputingSha256;
     private bool _isLinkExpired;
+    private int _speedLimitKbps;
     private StatusNote? _archiveNote;
     private StatusNote? _scanNote;
 
@@ -43,6 +45,22 @@ public sealed class DownloadItem : INotifyPropertyChanged
     public string SaveFolder { get; init; } = string.Empty;
     public string? DesiredFileName { get; init; }
     public int ConnectionCount { get; init; } = 8;
+    /// <summary>Named queue ("" = Main); null until the item is first started.</summary>
+    public string? QueueName { get; set; }
+    /// <summary>Paused because its queue's daily window closed: resumes when a window opens.</summary>
+    public bool PausedBySchedule { get; set; }
+    /// <summary>Speed limit of this download alone in KB/s (0 = none); file downloads follow changes at once.</summary>
+    public int SpeedLimitKbps
+    {
+        get => _speedLimitKbps;
+        set
+        {
+            _speedLimitKbps = Math.Max(0, value);
+            Limiter.SetLimitKbps(_speedLimitKbps);
+            OnPropertyChanged();
+        }
+    }
+    public SpeedLimiter Limiter { get; } = new();
     /// <summary>A direct file that is a WebP image (Instagram): saved as PNG once downloaded.</summary>
     public bool ConvertWebpToPng { get; init; }
     /// <summary>

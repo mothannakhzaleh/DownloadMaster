@@ -9,30 +9,24 @@ Done items are removed; see the git history and README for what already ships.
 - **Status:** CI builds and tests pass on Windows, Linux and macOS; nobody has run the packages by hand yet.
 - Launch the macOS `.dmg` / `.app` (Apple Silicon and Intel) and the Linux `.deb` / `.tar.gz` on a desktop.
 - Install the Windows setup `.exe` (per-user), check the PATH option for `downloadmaster-cli`, uninstall.
-- Load the extension in Chrome / Edge with **Load unpacked** and catch a real download and a video.
-- Open the remote-control page on a phone over Wi-Fi (Windows asks to allow the app through the firewall).
+- Load the extension in Chrome / Edge with **Load unpacked** and catch a real download and a video;
+  with the app closed, download an HLS and a DASH video.
+- Open the remote-control page on a phone over Wi-Fi: scan the QR code, accept the certificate (Windows asks to allow
+  the app through the firewall).
+- `downloadmaster-cli native-host install`, then the extension's native helper switch, in Chrome, Edge and Firefox.
+- The "away from the computer" speed limit on macOS and on Linux with X11 (Wayland does not report idle time).
 
 ### Remote control
-- **HTTPS** for the remote page (self-signed certificate + fingerprint shown next to the pairing link), so the
-  token never travels in plain text on the home network.
-- QR code for the pairing link in Settings (scan instead of typing).
-- Docker image for `downloadmaster-cli serve` (yt-dlp + FFmpeg inside; data and downloads as volumes).
-- Keep the headless server's queue across restarts (today it resumes `.part` files only when re-added).
-
-### Command line
-- `get` resumes a previous partial download of the same URL and folder (the engine supports it; the CLI starts a
-  new item each run).
-- `downloadmaster-cli pause|resume|cancel <id>` against a running server (the API already exists).
-
-### Queue
-- Multiple named queues (e.g. Main and Media) with their own limits and schedules.
-- Per-download speed limit (the global limit exists).
-- Speed limit only while the computer is in use (idle detection).
+- Publish the Docker image (GitHub Container Registry) from `release.yml`; today it is built from the repo.
+- Named queues' daily windows on the headless server (it uses their limits only), and choosing a queue or a speed
+  limit through the API and the phone page.
 
 ### Extension
-- Firefox build (Manifest V3 differences: `background.scripts`, `browser_specific_settings`).
-- Publish to the Chrome Web Store / Edge Add-ons so installing doesn't need Developer mode.
-- Native messaging host as an alternative to the localhost bridge.
+- Publish 2.3.0 to the Chrome Web Store (new screenshots: the popup changed) and to Edge Add-ons.
+- Try the Firefox build in Firefox, then submit it to addons.mozilla.org; check the data-collection entries of its
+  manifest against Mozilla's policy first.
+- Subtitles, and pause / resume, for HLS / DASH downloads in browser mode.
+- Downloads started by a form POST reach the app as GET (the browser does not reveal the method).
 
 ## Later
 

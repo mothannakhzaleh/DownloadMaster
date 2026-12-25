@@ -1,4 +1,4 @@
-using System.Net.Sockets;
+using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -21,6 +21,11 @@ public sealed record HttpRequestData(
 /// <summary>A response to write back. Body may be empty.</summary>
 public sealed record HttpResponseData(int StatusCode, string ContentType, byte[] Body)
 {
+    /// <summary>Location header (redirects).</summary>
+    public string? Location { get; init; }
+
+    public static HttpResponseData Redirect(string location) => new(307, "text/plain; charset=utf-8", []) { Location = location };
+
     public static HttpResponseData Json<T>(T value, JsonTypeInfo<T> type, int status = 200) =>
         new(status, "application/json; charset=utf-8", JsonSerializer.SerializeToUtf8Bytes(value, type));
 
@@ -39,7 +44,7 @@ public static class MiniHttp
     public const int MaxHeaderBytes = 32 * 1024;
     public const int MaxBodyBytes = 64 * 1024;
 
-    public static async Task<HttpRequestData?> ReadRequestAsync(NetworkStream stream, string remoteAddress, CancellationToken ct)
+    public static async Task<HttpRequestData?> ReadRequestAsync(Stream stream, string remoteAddress, CancellationToken ct)
     {
         var buffer = new byte[8192];
         using var head = new MemoryStream();
@@ -106,7 +111,7 @@ public static class MiniHttp
     }
 
     /// <summary>Decodes a Transfer-Encoding: chunked body (sent by HttpClient JSON content), capped at MaxBodyBytes.</summary>
-    private static async Task<byte[]?> ReadChunkedAsync(NetworkStream stream, byte[] leftover, CancellationToken ct)
+    private static async Task<byte[]?> ReadChunkedAsync(Stream stream, byte[] leftover, CancellationToken ct)
     {
         var raw = new MemoryStream();
         raw.Write(leftover);
@@ -168,12 +173,14 @@ public static class MiniHttp
         return -1;
     }
 
-    public static async Task WriteResponseAsync(NetworkStream stream, HttpResponseData response, CancellationToken ct)
+    public static async Task WriteResponseAsync(Stream stream, HttpResponseData response, CancellationToken ct)
     {
         var sb = new StringBuilder();
         sb.Append("HTTP/1.1 ").Append(response.StatusCode).Append(' ').Append(ReasonPhrase(response.StatusCode)).Append("\r\n");
         sb.Append("Content-Type: ").Append(response.ContentType).Append("\r\n");
         sb.Append("Content-Length: ").Append(response.Body.Length).Append("\r\n");
+        if (response.Location is not null)
+            sb.Append("Location: ").Append(response.Location).Append("\r\n");
         sb.Append("Cache-Control: no-store\r\n");
         sb.Append("X-Content-Type-Options: nosniff\r\n");
         sb.Append("X-Frame-Options: DENY\r\n");
@@ -204,6 +211,7 @@ public static class MiniHttp
         200 => "OK",
         201 => "Created",
         204 => "No Content",
+        307 => "Temporary Redirect",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",

@@ -12,6 +12,7 @@ DownloadMaster bundles and/or depends on the components below. This file summari
 | [SkiaSharp](https://github.com/mono/SkiaSharp) / HarfBuzzSharp (pulled by Avalonia) | bundled | [MIT](https://github.com/mono/SkiaSharp/blob/main/LICENSE.md) | Microsoft / Mono |
 | [FFMpegCore](https://github.com/rosenbjerg/FFMpegCore) | 5.1.0 | [MIT](https://github.com/rosenbjerg/FFMpegCore/blob/main/LICENSE) | rosenbjerg |
 | [Magick.NET](https://github.com/dlemstra/Magick.NET) (Q16, AnyCPU) | 14.17.2 | [Apache-2.0](https://github.com/dlemstra/Magick.NET/blob/main/License.txt) | Dirk Lemstra; includes [ImageMagick](https://imagemagick.org/script/license.php) |
+| [QRCoder](https://github.com/Shane32/QRCoder) (pairing QR codes) | 1.10.0 | [MIT](https://github.com/Shane32/QRCoder/blob/master/LICENSE.txt) | Raffael Herrmann, Shane Krueger |
 | [System.Speech](https://www.nuget.org/packages/System.Speech) (Windows voices only) | 8.0.0 | [MIT](https://github.com/dotnet/runtime/blob/main/LICENSE.TXT) | Microsoft |
 
 ## Bundled external tools (not included in Git)

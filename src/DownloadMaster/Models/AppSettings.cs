@@ -8,6 +8,14 @@ public sealed class AppSettings
     public string DefaultSavePath { get; set; } = string.Empty;
     public int MaxConcurrentDownloads { get; set; } = 3;
     public int SpeedLimitKbps { get; set; } = 0;
+    /// <summary>Lift the global speed limit while nobody uses the computer.</summary>
+    public bool SpeedLimitOnlyWhenInUse { get; set; }
+    /// <summary>Minutes without keyboard or mouse input that count as "nobody uses the computer".</summary>
+    public int SpeedLimitIdleMinutes { get; set; } = 5;
+    /// <summary>Extra named queues; the Main queue uses the settings above and the scheduler below.</summary>
+    public List<DownloadQueue> Queues { get; set; } = [];
+    /// <summary>Queue new video downloads go to ("" = Main).</summary>
+    public string MediaQueue { get; set; } = string.Empty;
     public int AutoRetryAttempts { get; set; } = 3;
     public string DefaultQuality { get; set; } = "1080p";
     public string PreferredFormat { get; set; } = "mp4";
@@ -27,6 +35,8 @@ public sealed class AppSettings
     /// <summary>Listen on every network interface (home network) instead of this computer only.</summary>
     public bool RemoteAccessOnNetwork { get; set; }
     public int RemoteAccessPort { get; set; } = 45781;
+    /// <summary>Encrypt remote access with a self-signed certificate (this computer itself may still use HTTP).</summary>
+    public bool RemoteAccessHttps { get; set; } = true;
     /// <summary>Pairing token every remote request must carry; created on first use.</summary>
     public string RemoteAccessToken { get; set; } = string.Empty;
 

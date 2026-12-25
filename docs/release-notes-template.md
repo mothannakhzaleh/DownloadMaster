@@ -4,6 +4,22 @@
 
 ### What's new
 
+#### Queues, limits and remote access
+
+- Named queues with their own number of downloads, speed limit and daily window; a queue for new videos
+- Speed limit per download, and a global limit that lifts itself while you are away from the computer
+- Unfinished downloads come back after a restart, in the app and in the headless server
+- Remote access over HTTPS with a QR code for pairing
+- `downloadmaster-cli`: `get` continues a partial download, new `pause` / `resume` / `cancel`, Docker image
+- Fixed: cancelled videos kept downloading in the background, cancelled waiting downloads started anyway, changing
+  "Max concurrent downloads" needed a restart, parallel video downloads could open the wrong file
+
+#### Browser extension 2.3.0
+
+- Downloads HLS and DASH videos without the desktop app: choose the quality, get one `.mp4`
+- Right-click menu, a Firefox build, and an optional native helper when `127.0.0.1` is blocked
+- Fixed: lost or stale video entries, downloads left paused when the browser stopped the extension mid hand-over
+
 #### Cross-platform — Windows, macOS and Linux
 
 - New Avalonia UI runs on Windows 10+, macOS (Apple Silicon and Intel) and Linux x64
@@ -41,6 +57,7 @@
 | Linux x64 — Debian / Ubuntu | `DownloadMaster-{{VERSION}}-linux-x64.deb` |
 | Linux x64 — any distribution | `DownloadMaster-{{VERSION}}-linux-x64.tar.gz` |
 | Browser extension | `DownloadMaster-{{VERSION}}-browser-extension.zip` (also bundled with the app) |
+| Firefox extension (unsigned) | `DownloadMaster-{{VERSION}}-browser-extension-firefox.zip` |
 
 `SHA256SUMS.txt` lists checksums for every file. No .NET runtime is required.
 

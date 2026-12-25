@@ -64,7 +64,15 @@
                     <TextBox x:Name="SchedulerStopBox" Grid.Row="1" Grid.Column="1" Width="90" Watermark="07:00"
                              IsEnabled="{Binding #SchedulerStopCheck.IsChecked}" />
                 </Grid>
-                <TextBlock x:Name="SchedulerHintText" Classes="secondary" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14" />
+                <TextBlock x:Name="SchedulerHintText" Classes="secondary" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10" />
+                <Button x:Name="QueuesButton" Content="Download queues…" Classes="secondary"
+                        HorizontalAlignment="Left" Margin="0,0,0,10" Click="QueuesButton_Click" />
+                <WrapPanel Margin="0,0,0,14">
+                    <CheckBox x:Name="IdleLimitCheck" Content="Lift the speed limit when I am away for" Margin="0,0,8,0" />
+                    <NumericUpDown x:Name="IdleMinutesBox" Minimum="1" Maximum="240" Increment="1" FormatString="0" MinWidth="110"
+                                   Margin="0,0,8,0" IsEnabled="{Binding #IdleLimitCheck.IsChecked}" />
+                    <TextBlock x:Name="IdleMinutesLabel" Text="minutes" VerticalAlignment="Center" />
+                </WrapPanel>
 
                 <TextBlock x:Name="RemoteHeader" Text="Remote access" FontWeight="SemiBold" Margin="0,4,0,6" />
                 <CheckBox x:Name="RemoteEnabledCheck" Margin="0,0,0,8">
@@ -75,6 +83,8 @@
                     <TextBlock x:Name="RemoteNetworkText" TextWrapping="Wrap"
                                Text="Allow devices on my home network (otherwise this computer only)" />
                 </CheckBox>
+                <CheckBox x:Name="RemoteHttpsCheck" Content="Encrypt the connection (HTTPS)" Margin="28,0,0,8"
+                          IsEnabled="{Binding #RemoteEnabledCheck.IsChecked}" />
                 <StackPanel Orientation="Horizontal" Margin="28,0,0,8" Spacing="8">
                     <TextBlock x:Name="RemotePortLabel" Text="Port" VerticalAlignment="Center" />
                     <TextBox x:Name="RemotePortBox" Width="90" Watermark="45781" FlowDirection="LeftToRight"
@@ -83,6 +93,12 @@
                 <TextBlock x:Name="RemoteStatusText" Classes="secondary" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,4" />
                 <SelectableTextBlock x:Name="RemoteLinkText" FontFamily="Consolas,Menlo,monospace" FontSize="12"
                                      TextWrapping="Wrap" FlowDirection="LeftToRight" Margin="0,0,0,6" IsVisible="False" />
+                <Border x:Name="RemoteQrBorder" Background="White" CornerRadius="8" Padding="4" HorizontalAlignment="Left"
+                        Margin="0,0,0,8" IsVisible="False">
+                    <Image x:Name="RemoteQrImage" Width="190" Height="190" FlowDirection="LeftToRight" />
+                </Border>
+                <SelectableTextBlock x:Name="RemoteFingerprintText" Classes="secondary" FontSize="12" TextWrapping="Wrap"
+                                     Margin="0,0,0,8" IsVisible="False" />
                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
                     <Button x:Name="RemoteCopyButton" Content="Copy pairing link" Classes="secondary small"
                             Click="RemoteCopyButton_Click" IsVisible="False" />

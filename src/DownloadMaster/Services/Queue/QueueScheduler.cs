@@ -15,7 +15,6 @@ public sealed class QueueScheduler
     private readonly Func<IEnumerable<DownloadItem>> _items;
     private readonly Func<DateTime> _clock;
     private readonly List<DownloadItem> _held = [];
-    private readonly List<DownloadItem> _pausedBySchedule = [];
     private QueueSchedule _schedule = QueueSchedule.Disabled;
     private bool? _wasActive;
 
@@ -72,9 +71,18 @@ public sealed class QueueScheduler
     /// <summary>Forgets an item (removed from the list / cancelled).</summary>
     public void Forget(DownloadItem item)
     {
-        var changed = _held.Remove(item) | _pausedBySchedule.Remove(item);
+        var changed = _held.Remove(item) | item.PausedBySchedule;
+        item.PausedBySchedule = false;
         if (changed)
             Changed?.Invoke();
+    }
+
+    /// <summary>Hands the held items over (their queue was deleted).</summary>
+    public IReadOnlyList<DownloadItem> TakeHeld()
+    {
+        var held = _held.ToList();
+        _held.Clear();
+        return held;
     }
 
     /// <summary>"Start now": releases every held item regardless of the window.</summary>
@@ -94,7 +102,7 @@ public sealed class QueueScheduler
 
         if (active)
         {
-            if (_held.Count == 0 && _pausedBySchedule.Count == 0)
+            if (_held.Count == 0 && !_items().Any(i => i.PausedBySchedule))
                 return;
 
             ResumePausedBySchedule();
@@ -110,8 +118,7 @@ public sealed class QueueScheduler
             foreach (var item in _items().Where(i => i.CanPause).ToList())
             {
                 _pause(item);
-                if (item.Status == DownloadStatus.Paused && !_pausedBySchedule.Contains(item))
-                    _pausedBySchedule.Add(item);
+                item.PausedBySchedule = item.Status == DownloadStatus.Paused;
             }
 
             Changed?.Invoke();
@@ -120,13 +127,12 @@ public sealed class QueueScheduler
 
     private void ResumePausedBySchedule()
     {
-        foreach (var item in _pausedBySchedule.ToList())
+        foreach (var item in _items().Where(i => i.PausedBySchedule).ToList())
         {
-            if (item.Status == DownloadStatus.Paused && _items().Contains(item))
+            item.PausedBySchedule = false;
+            if (item.Status == DownloadStatus.Paused)
                 _resume(item);
         }
-
-        _pausedBySchedule.Clear();
     }
 
     private async Task ReleaseHeldAsync()

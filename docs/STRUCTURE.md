@@ -16,20 +16,25 @@ VideoDownloader/
 │   └── promote-nightly.yml          # Green nightly (CI + Release passed) → latest release
 ├── src/
 │   ├── DownloadMaster/              # The app (see below)
-│   ├── DownloadMaster.Cli/          # downloadmaster-cli: get / add / serve / list / status (links the app's UI-free sources)
+│   ├── DownloadMaster.Cli/          # downloadmaster-cli: get / add / serve / list / pause / resume / cancel / native-host (links the app's UI-free sources)
 │   └── browser-extension/           # Chrome / Edge / Brave / Opera extension (Manifest V3)
 │       ├── manifest.json · background.js · content.js · overlay.css
+│       ├── lib/                     # Browser-mode downloads: HLS / DASH parsers, transfer, AES-128, MP4 joining
+│       ├── downloader/              # The tab that downloads HLS / DASH without the app
 │       ├── popup/                   # Extension popup (status, toggles, streams in this tab)
 │       └── icons/
 ├── tests/
 │   ├── ImageConversion.Regression/  # 39 image conversion checks
 │   ├── Cli.Regression/              # CLI, /d /p /f /n switches, remote server security + headless queue
+│   ├── extension/                   # node:test suites for the browser extension
 │   └── DownloadEngine.Regression/   # Multi-connection engine checks against a local range server
 ├── scripts/                         # .bat (Windows) and .sh (Linux / macOS)
+│   ├── build-extension.mjs          # Chrome and Firefox builds → ship/extension/
 │   ├── setup-tools    build    run    test    publish    clean.bat    release-github.bat
 │   └── screenshots.ps1              # Regenerates docs/images from the ship build
 ├── packaging/                       # Installer / package definitions used by release.yml
 │   ├── windows/DownloadMaster.iss   # Inno Setup script → per-user -setup.exe
+│   ├── docker/Dockerfile            # Headless server image (downloadmaster-cli serve + yt-dlp + FFmpeg)
 │   └── linux/downloadmaster.desktop # Menu entry installed by the .deb
 ├── docs/
 │   ├── images/                      # README screenshots
@@ -46,21 +51,24 @@ src/DownloadMaster/
 ├── Program.cs                 # Entry point; hands off to an already running instance
 ├── App.axaml(.cs)             # Theme + styles, tray icon and menu, local bridge startup
 ├── MainWindow.axaml(.cs)      # Video / Instagram / Files / Convert tabs and the download queue
+├── MainWindow.Queues.cs       # Named queues, per-download limits, idle speed limit, restoring the list
 ├── Windows/                   # Dialogs
 │   ├── DownloadCaughtWindow   # "New download caught" popup (from the extension, clipboard, …)
 │   ├── ExtensionInstallWindow # 3-step browser extension installer
 │   ├── BatchDownloadWindow    # part_[01-20].rar style batch links
+│   ├── QueuesWindow           # Named queues editor (from Settings)
 │   ├── SettingsWindow · AboutWindow · InstagramCookiesWindow · FinishCountdownWindow
 ├── Views/                     # Convert sub-tabs: Video, Image, Audio, Speech
 ├── Controls/                  # SegmentedProgressBar (per-connection progress)
 ├── Models/                    # DownloadItem, AppSettings, conversion settings, catalogs
 ├── Services/
-│   ├── Downloads/             # DownloadManager (queue, retry), HttpFileDownloadService (multi-connection
+│   ├── Downloads/             # DownloadManager (retry), DownloadSlots (per-queue limits), QueueStore (saved
+│   │                          # list), HttpFileDownloadService (multi-connection
 │   │                          # engine, dynamic splitting, resume), YtDlpService, SpeedLimiter, checksums
 │   ├── Bridge/                # LocalBridgeServer (127.0.0.1:45780), SingleInstance, request models
-│   ├── Remote/                # RemoteServer (token-paired page + API, port 45781), headless host, mini HTTP
+│   ├── Remote/                # RemoteServer (token-paired page + API, HTTPS on port 45781), certificate, QR, headless host, mini HTTP
 │   ├── CommandLine/           # LaunchOptions: /d /p /f /n /s and --url style switches
-│   ├── Queue/                 # Scheduler, finish actions, categories, batch patterns, clipboard watcher
+│   ├── Queue/                 # QueueSet (one QueueScheduler per queue), idle detection, finish actions, categories, batch patterns, clipboard watcher
 │   ├── Convert/               # FFmpeg video/audio, Magick.NET images, previews
 │   ├── Speech/                # Windows voices, macOS say, Linux espeak-ng / spd-say
 │   ├── Instagram/             # Profile browsing, cookies, direct media download
@@ -92,6 +100,12 @@ src/DownloadMaster/
 - **Remote control**: `RemoteServer` (off by default, port 45781) serves the phone page and a Bearer-token API.
   The desktop app is the host (`MainWindow.Remote.cs`, UI thread); `downloadmaster-cli serve` uses
   `ManagerRemoteHost` (no UI) plus the same local bridge for the extension.
+- **HTTPS**: `RemoteServer` tells TLS from plain HTTP by the first byte, so both use one port. With a certificate,
+  other devices are redirected (page) or refused (API) over plain HTTP; loopback may keep using it.
+- **Queues**: `QueueSet` decides *when* an item may start (daily windows), `DownloadManager` + `DownloadSlots` *how many*
+  run per queue. Limits stack: global, queue and per-download `SpeedLimiter`; yt-dlp gets the lowest at start.
+- **Native messaging** (optional): browser → `downloadmaster-cli` (started with the extension's origin as argument) →
+  the same bridge on 45780. Relays only the extension's own routes, never `/activate`.
 - **Command line**: `downloadmaster-cli get` drives `DownloadManager` directly; `add` and the app's `/d … /n`
   switches go through `/api/v1/activate` on the bridge (or the remote API when only a server runs).
 - **Expired links**: HTTP 403/410 keeps the `.part`; catching the same file again offers to continue it.
@@ -110,6 +124,9 @@ variable still wins over the marker. Only the data folder moves; the default dow
 |------|---------|
 | `settings.json` | Save folder, theme, language, connections, tray, scheduler, interception, categories |
 | `file-downloads/*.json` | Resume state per direct-file download |
+| `queue.json` / `server-queue.json` | Unfinished downloads of the app / list of the headless server (no cookies or headers) |
+| `remote-certificate.pfx` | Self-signed certificate and private key for remote access |
+| `native-host/` | Native messaging manifests (Windows) |
 | `instagram-cookies.txt` | Saved Instagram session (never committed) |
 | `browser-extension/` | Copy of the extension that the browser loads ("Load unpacked") |
 
@@ -149,6 +166,7 @@ pre-release. Every file is listed in `SHA256SUMS.txt`.
 | `DownloadMaster-<tag>-osx-arm64.zip` / `-osx-x64.zip` | ditto | Ad-hoc signed `DownloadMaster.app` (tools in `Contents/MacOS/tools`) + README |
 | `DownloadMaster-<tag>-osx-arm64.dmg` / `-osx-x64.dmg` | hdiutil (UDZO) | The same `.app` with an Applications shortcut |
 | `DownloadMaster-<tag>-browser-extension.zip` | zip | The extension, with a Chrome-compatible numeric version |
+| `DownloadMaster-<tag>-browser-extension-firefox.zip` | zip | The Firefox build (unsigned) |
 
 The command-line tool (`src/DownloadMaster.Cli`, `downloadmaster-cli`) is published next to the app in every
 package when that project exists. None of the packages are signed with a paid certificate.

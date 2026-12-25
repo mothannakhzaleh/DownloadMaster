@@ -38,7 +38,7 @@ public partial class MainWindow : Window
     private bool _initializing = true;
 
     // Queue features: scheduler, finish action, clipboard monitor.
-    private readonly QueueScheduler _scheduler;
+    private readonly QueueSet _scheduler;
     private readonly DispatcherTimer _schedulerTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer _clipboardTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
     private ClipboardUrlWatcher _clipboardWatcher = new();
@@ -55,7 +55,7 @@ public partial class MainWindow : Window
         _settings.Load();
         _downloads = new DownloadManager(_settings);
         _downloads.Localize = key => _loc.Get(key);
-        _scheduler = new QueueScheduler(
+        _scheduler = new QueueSet(
             item => _downloads.EnqueueAsync(item),
             item => _downloads.Pause(item),
             item =>
@@ -63,17 +63,20 @@ public partial class MainWindow : Window
                 _downloads.Resume(item);
                 RefreshItemStatusText(item);
             },
+            item => _downloads.Withdraw(item),
             () => _items);
         _scheduler.Changed += OnSchedulerChanged;
         FinishActions = AppPaths.SandboxDir is { } sandbox
             ? new DryRunFinishActionExecutor(Path.Combine(sandbox, "finish-action.log"), QuitApp)
             : new SystemFinishActionExecutor(QuitApp);
         _schedulerTimer.Tick += (_, _) => _scheduler.Tick();
+        _idleTimer.Tick += (_, _) => ApplySpeedLimit();
         _clipboardTimer.Tick += ClipboardTimer_Tick;
         Closed += (_, _) =>
         {
             _schedulerTimer.Stop();
             _clipboardTimer.Stop();
+            _idleTimer.Stop();
         };
         DownloadList.ItemsSource = _items;
         _items.CollectionChanged += (_, _) => UpdateQueueEmptyState();
@@ -112,6 +115,8 @@ public partial class MainWindow : Window
         ApplySchedulerSettings();
         ApplyLocalization();
         UpdateInstagramCookiesStatus();
+        ApplySpeedLimit();
+        RestoreDownloads();
         _schedulerTimer.Start();
         ApplyClipboardMonitor();
         _initializing = false;
@@ -155,6 +160,8 @@ public partial class MainWindow : Window
     public void CloseForExit()
     {
         _closeForExit = true;
+        // Before cancelling: the list should come back as it is now.
+        _store?.SaveAndStop();
         foreach (var item in _items.Where(i => i.CanCancel).ToList())
             _downloads.Cancel(item);
         Close();
@@ -171,6 +178,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        _store?.SaveAndStop();
         base.OnClosing(e);
     }
 
@@ -329,7 +337,7 @@ public partial class MainWindow : Window
     {
         _settings.Current.SpeedLimitKbps = Math.Max(0, kbps);
         _settings.Save(_settings.Current);
-        _downloads.SetSpeedLimit(_settings.Current.SpeedLimitKbps);
+        ApplySpeedLimit();
         (Avalonia.Application.Current as App)?.RefreshTrayText(_loc);
     }
 
@@ -612,6 +620,7 @@ public partial class MainWindow : Window
         Resources["OpenFolderLabel"] = _loc.Get("OpenFolder");
         Resources["PlayLabel"] = _loc.Get("Play");
         Resources["RemoveLabel"] = _loc.Get("Remove");
+        Resources["ItemOptionsLabel"] = _loc.Get("QueueItemOptions");
         Resources["CopyDetailsLabel"] = _loc.Get("CopyDetails");
         Resources["CopySha256Label"] = _loc.Get("CopySha256");
         Resources["PauseLabel"] = _loc.Get("Pause");
@@ -771,9 +780,7 @@ public partial class MainWindow : Window
             DownloadStatus.Fetching => _loc.Get("StatusFetching"),
             DownloadStatus.Downloading => _loc.Get("StatusDownloading"),
             DownloadStatus.Paused => _loc.Get("StatusPaused"),
-            DownloadStatus.Queued => _scheduler.IsHeld(item)
-                ? string.Format(_loc.Get("QueueScheduledFor"), FormatNextScheduledStart())
-                : _loc.Get("StatusQueued"),
+            DownloadStatus.Queued => QueuedText(item),
             _ => item.StatusText
         };
     }
@@ -809,6 +816,7 @@ public partial class MainWindow : Window
 
     private void AttachItemHandlers(DownloadItem item)
     {
+        _store?.Watch(item);
         item.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(DownloadItem.Status) or nameof(DownloadItem.OutputPath) or nameof(DownloadItem.ErrorMessage)
@@ -832,15 +840,15 @@ public partial class MainWindow : Window
     /// <summary>Every new download goes through here: starts now, or waits for the scheduler window.</summary>
     private async Task StartOrScheduleAsync(DownloadItem item)
     {
-        if (await _scheduler.StartOrHoldAsync(item))
+        await _scheduler.StartOrHoldAsync(item);
+        if (item.Status == DownloadStatus.Queued) // held, or waiting for a free slot
             RefreshItemStatusText(item);
     }
 
     private void ApplySchedulerSettings()
     {
-        var s = _settings.Current;
-        var schedule = QueueSchedule.From(s.SchedulerStartEnabled, s.SchedulerStartTime, s.SchedulerStopEnabled, s.SchedulerStopTime);
-        _ = _scheduler.ConfigureAsync(schedule);
+        _downloads.ApplyQueueSettings();
+        _ = _scheduler.ConfigureAsync(_settings.Current);
         UpdateSchedulerStatus();
     }
 
@@ -850,17 +858,17 @@ public partial class MainWindow : Window
         UpdateSchedulerStatus();
     }
 
-    private string FormatNextScheduledStart()
+    private static string FormatStart(DateTime next)
     {
-        var next = _scheduler.NextStart;
         var time = QueueSchedule.FormatTime(next.TimeOfDay);
         return next.Date > DateTime.Today.AddDays(1) ? $"{next:ddd} {time}" : time;
     }
 
     private void UpdateSchedulerStatus()
     {
-        var schedule = _scheduler.Schedule;
-        if (!schedule.IsEnabled)
+        var schedule = _scheduler.MainSchedule;
+        var held = _scheduler.HeldCount;
+        if (!schedule.IsEnabled && held == 0)
         {
             SchedulerStatusText.IsVisible = false;
             StartScheduledNowButton.IsVisible = false;
@@ -869,13 +877,15 @@ public partial class MainWindow : Window
 
         var start = QueueSchedule.FormatTime(schedule.Start ?? TimeSpan.Zero);
         var stop = schedule.Stop is { } s ? QueueSchedule.FormatTime(s) : "24:00";
-        var text = string.Format(_loc.Get("QueueScheduleWindow"), $"{start}–{stop}");
-        if (_scheduler.HeldCount > 0)
-            text += " · " + string.Format(_loc.Get("QueueScheduleHeld"), _scheduler.HeldCount, FormatNextScheduledStart());
+        var parts = new List<string>();
+        if (schedule.IsEnabled)
+            parts.Add(string.Format(_loc.Get("QueueScheduleWindow"), $"{start}–{stop}"));
+        if (held > 0)
+            parts.Add(string.Format(_loc.Get("QueueScheduleHeld"), held, FormatStart(_scheduler.NextStartOfHeld())));
 
-        SchedulerStatusText.Text = text;
+        SchedulerStatusText.Text = string.Join(" · ", parts);
         SchedulerStatusText.IsVisible = true;
-        StartScheduledNowButton.IsVisible = _scheduler.HeldCount > 0;
+        StartScheduledNowButton.IsVisible = held > 0;
     }
 
     private async void StartScheduledNowButton_Click(object? sender, RoutedEventArgs e) =>
@@ -2229,6 +2239,7 @@ public partial class MainWindow : Window
         _settings.Save(dlg.ResultSettings);
         (Avalonia.Application.Current as App)?.ApplyRemoteAccess(_settings);
         ApplySchedulerSettings();
+        ApplySpeedLimit();
         ApplyClipboardMonitor();
         SavePathBox.Text = dlg.ResultSettings.DefaultSavePath;
         InstagramSavePathBox.Text = dlg.ResultSettings.DefaultSavePath;

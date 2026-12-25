@@ -122,6 +122,9 @@ public partial class App : Application
     /// <summary>Why remote access couldn't start (port in use…), or null.</summary>
     public string? RemoteAccessError { get; private set; }
 
+    /// <summary>Certificate fingerprint while remote access runs over HTTPS, else null.</summary>
+    public string? RemoteFingerprint => _remote?.Fingerprint;
+
     /// <summary>Pairing links while remote access is on; empty when off.</summary>
     public IReadOnlyList<string> RemotePairingLinks => _remote?.PairingLinks() ?? [];
 
@@ -145,7 +148,22 @@ public partial class App : Application
             settings.Save(current);
         }
 
-        var server = new RemoteServer(_window, current.RemoteAccessToken);
+        System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null;
+        if (current.RemoteAccessHttps)
+        {
+            try
+            {
+                certificate = RemoteCertificate.LoadOrCreate();
+            }
+            catch (Exception ex)
+            {
+                // Never fall back to an unencrypted server behind the user's back.
+                RemoteAccessError = ex.Message;
+                return;
+            }
+        }
+
+        var server = new RemoteServer(_window, current.RemoteAccessToken, certificate: certificate);
         if (server.TryStart(current.RemoteAccessPort, current.RemoteAccessOnNetwork, out var error))
         {
             _remote = server;

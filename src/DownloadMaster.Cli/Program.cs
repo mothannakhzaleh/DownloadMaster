@@ -5,6 +5,16 @@ using DownloadMaster.Cli;
 // downloadmaster-cli — see Usage.Text or run with --help.
 // Exit codes: 0 ok · 1 download failed · 2 bad arguments · 3 app/server not reachable · 130 cancelled.
 
+// Started by a browser for native messaging: stdin/stdout carry its messages, nothing else may be printed.
+if (NativeHost.OriginFromArguments(args) is { } extensionOrigin)
+    return await NativeHost.RunAsync(extensionOrigin, Console.OpenStandardInput(), Console.OpenStandardOutput(), CancellationToken.None);
+
+if (!Console.IsOutputRedirected)
+{
+    // File names and the pairing QR code need more than the console's old default code page.
+    try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch (IOException) { }
+}
+
 var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?";
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help" or "/?")
 {
@@ -57,8 +67,15 @@ try
         "serve" => await Commands.ServeAsync(parsed, version, cancel.Token),
         "list" => await Commands.ListAsync(parsed),
         "status" => await Commands.StatusAsync(),
+        "pause" or "resume" or "cancel" => await Commands.ActAsync(parsed),
+        "native-host" => parsed.Target == "install" ? NativeHost.Install(parsed.ExtensionIds) : NativeHost.Uninstall(),
         _ => ExitCodes.Usage
     };
+}
+catch (CliUsageException ex)
+{
+    Console.Error.WriteLine($"downloadmaster-cli: {ex.Message}");
+    return ExitCodes.Usage;
 }
 catch (OperationCanceledException)
 {

@@ -87,14 +87,18 @@ jobs:
         if: hashFiles('tests/DownloadEngine.Regression/*.csproj') != ''
         run: dotnet run --project tests/DownloadEngine.Regression -c Release
 
-      - name: Check browser extension (syntax, Instagram parser tests, manifest)
+      - name: Check browser extension (syntax, tests, Chrome and Firefox builds)
         if: runner.os == 'Linux'
         run: |
-          for f in src/browser-extension/*.js src/browser-extension/popup/popup.js; do
-            node --check "$f"
-          done
+          find src/browser-extension scripts \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n 1 node --check
           node --test tests/extension/*.test.js
-          python3 -c "import json; m = json.load(open('src/browser-extension/manifest.json')); assert m['manifest_version'] == 3"
+          node scripts/build-extension.mjs
+          python3 - <<'PY'
+          import json
+          for name, background in (("chrome", "service_worker"), ("firefox", "scripts")):
+              manifest = json.load(open(f"ship/extension/{name}/manifest.json"))
+              assert manifest["manifest_version"] == 3 and background in manifest["background"], name
+          PY
 
       - name: Publish framework-dependent build
         run: dotnet publish "$PROJECT" -c Release --no-build -o "artifacts/ci/DownloadMaster-${{ matrix.name }}"
@@ -106,3 +110,32 @@ jobs:
           path: artifacts/ci/DownloadMaster-${{ matrix.name }}
           retention-days: 7
           if-no-files-found: error
+
+  docker:
+    name: Docker image (headless server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build image
+        run: docker build -f packaging/docker/Dockerfile -t downloadmaster:ci .
+
+      - name: Start it, check tools, HTTPS, token and a clean stop
+        run: |
+          token=0123456789abcdef0123456789abcdef
+          docker run --rm --entrypoint yt-dlp downloadmaster:ci --version
+          docker run --rm --entrypoint ffmpeg downloadmaster:ci -version | head -n 1
+          docker run -d --name dm -p 45781:45781 downloadmaster:ci \
+            serve --network -o /downloads --token "$token" --link-host localhost:45781
+          for i in $(seq 1 20); do curl -fsSk https://localhost:45781/ >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsSk https://localhost:45781/ | grep -q DownloadMaster
+          curl -fsSk -H "Authorization: Bearer $token" https://localhost:45781/api/v1/info | grep -q '"headless":true'
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:45781/api/v1/info)" = 401
+          # From outside the container plain HTTP must not reach the API, even with the token.
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" http://localhost:45781/api/v1/info)" = 403
+          docker exec dm downloadmaster-cli status
+          docker stop -t 20 dm
+          docker logs dm | grep -q 'Server stopped.'
+          test "$(docker inspect -f '{{.State.ExitCode}}' dm)" = 0

@@ -1,8 +1,12 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.IO;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 
 namespace DownloadMaster.Services.Remote;
@@ -15,7 +19,9 @@ namespace DownloadMaster.Services.Remote;
 /// Routes: GET / (page) · GET /api/v1/info · GET /api/v1/downloads · POST /api/v1/downloads ·
 /// POST /api/v1/downloads/{id}/pause|resume|cancel · DELETE /api/v1/downloads/{id}
 /// </para>
-/// Plain HTTP: use it on a home network you trust (the token travels unencrypted).
+/// With a certificate the same port speaks HTTPS and plain HTTP: the page redirects to HTTPS, and the API
+/// refuses plain HTTP from other computers, so the token never crosses the network unencrypted. Without a
+/// certificate everything is plain HTTP: only for a network you trust.
 /// </summary>
 public sealed class RemoteServer : IDisposable
 {
@@ -28,18 +34,27 @@ public sealed class RemoteServer : IDisposable
     private readonly IRemoteHost _host;
     private readonly string _token;
     private readonly bool _headless;
+    private readonly X509Certificate2? _certificate;
+    private readonly string? _linkHost;
     private readonly CancellationTokenSource _cts = new();
     private readonly ConcurrentDictionary<string, (int Count, DateTime Until)> _failures = new();
     private TcpListener? _listener;
 
-    public RemoteServer(IRemoteHost host, string token, bool headless = false)
+    /// <param name="certificate">Turns HTTPS on; disposed with the server.</param>
+    /// <param name="linkHost">Host name for the pairing link instead of this computer's addresses (containers, DNS names).</param>
+    public RemoteServer(IRemoteHost host, string token, bool headless = false, X509Certificate2? certificate = null, string? linkHost = null)
     {
         if (string.IsNullOrWhiteSpace(token) || token.Length < 16)
             throw new ArgumentException("The pairing token must be at least 16 characters.", nameof(token));
         _host = host;
         _token = token;
         _headless = headless;
+        _certificate = certificate;
+        _linkHost = linkHost;
     }
+
+    /// <summary>SHA-256 fingerprint of the certificate, or null without HTTPS.</summary>
+    public string? Fingerprint => _certificate is null ? null : RemoteCertificate.Fingerprint(_certificate);
 
     public int Port { get; private set; }
     public bool OnNetwork { get; private set; }
@@ -72,8 +87,10 @@ public sealed class RemoteServer : IDisposable
     /// <summary>Pairing links to open on the phone (one per network address, or localhost only).</summary>
     public IReadOnlyList<string> PairingLinks()
     {
-        var hosts = OnNetwork ? LocalNetworkAddresses() : ["127.0.0.1"];
-        return hosts.Select(host => $"http://{host}:{Port}/#token={_token}").ToList();
+        IReadOnlyList<string> hosts = _linkHost is not null ? [_linkHost] : OnNetwork ? LocalNetworkAddresses() : ["127.0.0.1"];
+        var scheme = _certificate is null ? "http" : "https";
+        // A link host may carry its own port (published container port, reverse proxy).
+        return hosts.Select(host => $"{scheme}://{(host.Contains(':') ? host : $"{host}:{Port}")}/#token={_token}").ToList();
     }
 
     public void Dispose()
@@ -81,9 +98,10 @@ public sealed class RemoteServer : IDisposable
         _cts.Cancel();
         try { _listener?.Stop(); } catch { /* shutting down */ }
         _listener = null;
+        _certificate?.Dispose();
     }
 
-    /// <summary>IPv4 addresses of the network adapters that are up (no loopback, no link-local).</summary>
+    /// <summary>IPv4 addresses of the network adapters that are up; real networks (with a gateway) come before virtual ones.</summary>
     public static IReadOnlyList<string> LocalNetworkAddresses()
     {
         try
@@ -91,6 +109,7 @@ public sealed class RemoteServer : IDisposable
             return NetworkInterface.GetAllNetworkInterfaces()
                 .Where(n => n.OperationalStatus == OperationalStatus.Up
                     && n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel))
+                .OrderByDescending(HasGateway)
                 .SelectMany(n => n.GetIPProperties().UnicastAddresses)
                 .Select(a => a.Address)
                 .Where(a => a.AddressFamily == AddressFamily.InterNetwork
@@ -103,6 +122,18 @@ public sealed class RemoteServer : IDisposable
         catch
         {
             return [];
+        }
+    }
+
+    private static bool HasGateway(NetworkInterface adapter)
+    {
+        try
+        {
+            return adapter.GetIPProperties().GatewayAddresses.Any(g => !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any));
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -133,7 +164,20 @@ public sealed class RemoteServer : IDisposable
         try
         {
             var remote = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "?";
-            var stream = client.GetStream();
+            Stream stream = client.GetStream();
+            var encrypted = _certificate is not null && await StartsWithTlsAsync(client.Client, timeout.Token);
+            if (encrypted)
+            {
+                var tls = new SslStream(stream);
+                stream = tls;
+                await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                {
+                    ServerCertificate = _certificate,
+                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+                }, timeout.Token);
+            }
+
+            await using var _s = stream;
             var request = await MiniHttp.ReadRequestAsync(stream, remote, timeout.Token);
             if (request is null)
                 return;
@@ -141,7 +185,7 @@ public sealed class RemoteServer : IDisposable
             HttpResponseData response;
             try
             {
-                response = await RouteAsync(request);
+                response = await AnswerAsync(request, encrypted);
             }
             catch (Exception ex)
             {
@@ -154,6 +198,33 @@ public sealed class RemoteServer : IDisposable
         {
             // malformed request or client went away
         }
+    }
+
+    /// <summary>Looks at the first byte without taking it: 0x16 starts a TLS handshake, HTTP starts with a letter.</summary>
+    private static async Task<bool> StartsWithTlsAsync(Socket socket, CancellationToken ct)
+    {
+        var first = new byte[1];
+        return await socket.ReceiveAsync(first, SocketFlags.Peek, ct) == 1 && first[0] == 0x16;
+    }
+
+    /// <summary>The full answer to a request that came in encrypted or not. Public for the regression tests.</summary>
+    public async Task<HttpResponseData> AnswerAsync(HttpRequestData request, bool encrypted) =>
+        PlainHttpAnswer(request, encrypted) ?? await RouteAsync(request);
+
+    /// <summary>With HTTPS on, what plain HTTP gets instead of the real answer (null = serve it normally).</summary>
+    private HttpResponseData? PlainHttpAnswer(HttpRequestData request, bool encrypted)
+    {
+        // Nothing leaves this computer on loopback: the command-line tool keeps using plain HTTP there.
+        if (encrypted || _certificate is null || (IPAddress.TryParse(request.RemoteAddress, out var ip) && IPAddress.IsLoopback(ip)))
+            return null;
+        if (request.Path.StartsWith("/api/", StringComparison.Ordinal))
+            return HttpResponseData.Error(403, "This server only accepts https:// from other devices");
+
+        // The #token part of a pairing link never reaches the server and survives the redirect.
+        var host = request.Header("Host");
+        return host is not null && Uri.TryCreate($"https://{host}/", UriKind.Absolute, out var target)
+            ? HttpResponseData.Redirect(target.AbsoluteUri)
+            : HttpResponseData.Error(400, "Bad host");
     }
 
     /// <summary>Routes one request. Public so the regression tests can drive it without sockets.</summary>
@@ -238,7 +309,7 @@ public sealed class RemoteServer : IDisposable
 
         var name = RemoteSecurity.CleanFileName(body.Name);
         var asVideo = body.Video ?? !LinkKind.LooksLikeDirectFile(uri);
-        var added = await _host.AddAsync(uri.ToString(), folder, name, asVideo);
+        var added = await _host.AddAsync(uri.AbsoluteUri, folder, name, asVideo);
         return HttpResponseData.Json(added, RemoteJsonContext.Default.RemoteDownload, 201);
     }
 

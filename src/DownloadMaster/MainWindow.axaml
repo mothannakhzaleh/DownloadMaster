@@ -252,6 +252,10 @@
                                                 <Button Classes="secondary small" Margin="0,0,8,0" Tag="{Binding Id}"
                                                         Content="{DynamicResource CopyDetailsLabel}"
                                                         IsVisible="{Binding CanCopyDiagnostics}" Click="CopyDownloadDetails_Click" />
+                                                <Button Classes="secondary small" Margin="0,0,8,0" Tag="{Binding Id}" Content="⋯"
+                                                        ToolTip.Tip="{DynamicResource ItemOptionsLabel}"
+                                                        AutomationProperties.Name="{DynamicResource ItemOptionsLabel}"
+                                                        IsVisible="{Binding !IsCompleted}" Click="ItemOptions_Click" />
                                                 <Button Classes="secondary small" Margin="0,0,8,0" Tag="{Binding Id}"
                                                         Content="{DynamicResource RemoveLabel}" Click="RemoveDownload_Click" />
                                                 <Button Classes="secondary small" Margin="0,0,8,0" Tag="{Binding Id}"

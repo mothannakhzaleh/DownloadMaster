@@ -18,6 +18,9 @@ public sealed class HttpFileDownloadService
     /// <summary>A finished connection only steals from a segment with more than this left.</summary>
     public const long MinSplitBytes = 1024 * 1024;
 
+    /// <summary>Most connections one file may use.</summary>
+    public const int MaxConnections = 32;
+
     private const int BufferSize = 128 * 1024;
     private const int ProgressIntervalMs = 350;
     private const int StateFlushIntervalMs = 1000;
@@ -56,6 +59,8 @@ public sealed class HttpFileDownloadService
                 SupportsRanges = probe.SupportsRanges,
                 FileName = resolved.FileName,
                 ContentType = probe.ContentType,
+                LastModified = probe.LastModified,
+                ETag = probe.ETag,
                 DownloadUrl = probe.DownloadUrl,
                 ForceSingleConnection = probe.ForceSingleConnection
             };
@@ -69,6 +74,8 @@ public sealed class HttpFileDownloadService
                 SupportsRanges = probe.SupportsRanges,
                 FileName = resolved.FileName,
                 ContentType = probe.ContentType,
+                LastModified = probe.LastModified,
+                ETag = probe.ETag,
                 DownloadUrl = probe.DownloadUrl,
                 ForceSingleConnection = probe.ForceSingleConnection
             };
@@ -77,13 +84,15 @@ public sealed class HttpFileDownloadService
         return probe;
     }
 
+    /// <param name="queueLimiter">Limiter shared by the item's queue, asked for before every read (the item may move).</param>
     /// <param name="defaultConnections">Used when the item does not ask for a connection count (AppSettings.FileDownloadConnections).</param>
     public async Task DownloadAsync(
         DownloadItem item,
         int defaultConnections,
         IProgress<DownloadProgressReport>? progress,
         Func<Task>? waitIfPausedAsync,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<SpeedLimiter?>? queueLimiter = null)
     {
         item.AppendDiagnostic($"Starting HTTP download: {item.Url}");
         BrowserHeaders.Value = item.RequestHeaders;
@@ -92,6 +101,7 @@ public sealed class HttpFileDownloadService
         DirectDownloadLinkResolver.EnsureSupported(item.Url);
 
         var state = FileDownloadStateStore.Load(item.Id);
+        var resuming = state is not null;
         if (state is null)
         {
             var resolved = await _resolver.ResolveAsync(item.Url, ct);
@@ -114,7 +124,7 @@ public sealed class HttpFileDownloadService
             var supportsRanges = probe.SupportsRanges && totalBytes > 0 && !resolved.ForceSingleConnection;
             var connections = resolved.ForceSingleConnection
                 ? 1
-                : Math.Clamp(item.ConnectionCount > 0 ? item.ConnectionCount : defaultConnections, 1, 16);
+                : Math.Clamp(item.ConnectionCount > 0 ? item.ConnectionCount : defaultConnections, 1, MaxConnections);
 
             if (!supportsRanges)
                 connections = 1;
@@ -128,6 +138,8 @@ public sealed class HttpFileDownloadService
                 PartPath = partPath,
                 TotalBytes = totalBytes,
                 SupportsRanges = supportsRanges,
+                LastModified = probe.LastModified,
+                ETag = probe.ETag,
                 ConnectionCount = connections,
                 Segments = CreateSegments(totalBytes, supportsRanges ? connections : 1)
             };
@@ -146,6 +158,7 @@ public sealed class HttpFileDownloadService
                 // The item was re-pointed (Refresh download address) without going through the store.
                 state.Url = item.Url;
                 state.DownloadUrl = string.Empty;
+                state.LastModified = null;
             }
 
             if (string.IsNullOrWhiteSpace(state.DownloadUrl))
@@ -162,7 +175,7 @@ public sealed class HttpFileDownloadService
             item.AppendDiagnostic($"Resuming download ({GetCompletedBytes(state)}/{state.TotalBytes} bytes, {state.Segments.Count} segments)");
         }
 
-        var engine = new SegmentEngine(state, item, waitIfPausedAsync, progress);
+        var engine = new SegmentEngine(state, item, waitIfPausedAsync, progress, queueLimiter, resuming && GetCompletedBytes(state) > 0);
         await engine.RunAsync(ct);
 
         ValidateOutputFile(state.PartPath);
@@ -220,6 +233,8 @@ public sealed class HttpFileDownloadService
         private readonly IProgress<DownloadProgressReport>? _progress;
         private readonly List<SegmentRuntime> _segments;
         private readonly bool _canSplit;
+        private readonly Func<SpeedLimiter?>? _queueLimiter;
+        private readonly bool _checkLastModified;
         private Exception? _failure;
         private bool _dirty;
         private long _sessionBytes;
@@ -229,8 +244,12 @@ public sealed class HttpFileDownloadService
             FileDownloadState state,
             DownloadItem item,
             Func<Task>? waitIfPausedAsync,
-            IProgress<DownloadProgressReport>? progress)
+            IProgress<DownloadProgressReport>? progress,
+            Func<SpeedLimiter?>? queueLimiter,
+            bool checkLastModified)
         {
+            _queueLimiter = queueLimiter;
+            _checkLastModified = checkLastModified;
             _state = state;
             _item = item;
             _waitIfPausedAsync = waitIfPausedAsync;
@@ -255,7 +274,7 @@ public sealed class HttpFileDownloadService
                 FileShare.Read,
                 FileOptions.Asynchronous);
 
-            var connections = _canSplit ? Math.Clamp(_state.ConnectionCount, 1, 16) : 1;
+            var connections = _canSplit ? Math.Clamp(_state.ConnectionCount, 1, MaxConnections) : 1;
             var ticker = TickAsync(tickerCts.Token);
 
             try
@@ -449,15 +468,20 @@ public sealed class HttpFileDownloadService
 
         private async Task CopyRangeAsync(SegmentRuntime segment, Stream network, byte[] buffer, CancellationToken ct)
         {
-            var limiter = SpeedLimiter.Global;
             while (true)
             {
-                var chunk = limiter.GetChunkSize(buffer.Length);
+                var queueLimiter = _queueLimiter?.Invoke();
+                var chunk = Math.Min(SpeedLimiter.Global.GetChunkSize(buffer.Length), _item.Limiter.GetChunkSize(buffer.Length));
+                if (queueLimiter is not null)
+                    chunk = Math.Min(chunk, queueLimiter.GetChunkSize(buffer.Length));
                 var read = await network.ReadAsync(buffer.AsMemory(0, chunk), ct);
                 if (read <= 0)
                     return;
 
-                await limiter.WaitAsync(read, ct);
+                await _item.Limiter.WaitAsync(read, ct);
+                if (queueLimiter is not null)
+                    await queueLimiter.WaitAsync(read, ct);
+                await SpeedLimiter.Global.WaitAsync(read, ct);
                 if (_waitIfPausedAsync is not null)
                     await _waitIfPausedAsync();
 
@@ -527,6 +551,11 @@ public sealed class HttpFileDownloadService
                     throw new InvalidOperationException($"The server sent bytes from {from} instead of {start}.");
                 if (total > 0 && range?.Length is { } length && length != total)
                     throw new InvalidOperationException(DifferentFileMessage(length, total));
+                if (_checkLastModified && _state.LastModified is { } saved
+                    && response.Content.Headers.LastModified is { } current && current != saved
+                    && (_state.ETag is null || response.Headers.ETag?.Tag != _state.ETag))
+                    throw new InvalidOperationException(
+                        $"The link now points to a different file (changed on the server {current:yyyy-MM-dd HH:mm} UTC). Start it again in the browser, or remove it and download it anew.");
                 return;
             }
 
@@ -700,7 +729,7 @@ public sealed class HttpFileDownloadService
             ];
         }
 
-        connections = (int)Math.Clamp(connections, 1, Math.Min(16, totalBytes));
+        connections = (int)Math.Clamp(connections, 1, Math.Min(MaxConnections, totalBytes));
         var segmentSize = totalBytes / connections;
         var segments = new List<FileDownloadSegmentState>(connections);
 
@@ -767,6 +796,8 @@ public sealed class HttpFileDownloadService
             SupportsRanges = supportsRanges,
             FileName = ResolveFileNameFromHeaders(url, response),
             ContentType = response.Content.Headers.ContentType?.MediaType,
+            LastModified = response.Content.Headers.LastModified,
+            ETag = response.Headers.ETag?.Tag,
             DownloadUrl = resolved?.DownloadUrl ?? url,
             ForceSingleConnection = resolved?.ForceSingleConnection ?? false
         };

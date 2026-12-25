@@ -46,7 +46,16 @@
     <Compile Include="..\DownloadMaster\Services\Bridge\BridgeModels.cs" Link="Shared\Services\Bridge\BridgeModels.cs" />
     <Compile Include="..\DownloadMaster\Services\Bridge\LocalBridgeServer.cs" Link="Shared\Services\Bridge\LocalBridgeServer.cs" />
     <Compile Include="..\DownloadMaster\Services\Bridge\SingleInstance.cs" Link="Shared\Services\Bridge\SingleInstance.cs" />
+    <Compile Include="..\DownloadMaster\Models\DownloadQueue.cs" Link="Shared\Models\DownloadQueue.cs" />
+    <Compile Include="..\DownloadMaster\Services\Queue\QueueSchedule.cs" Link="Shared\Services\Queue\QueueSchedule.cs" />
+    <Compile Include="..\DownloadMaster\Services\Queue\QueueScheduler.cs" Link="Shared\Services\Queue\QueueScheduler.cs" />
+    <Compile Include="..\DownloadMaster\Services\Queue\QueueSet.cs" Link="Shared\Services\Queue\QueueSet.cs" />
+    <Compile Include="..\DownloadMaster\Services\Queue\IdleDetector.cs" Link="Shared\Services\Queue\IdleDetector.cs" />
     <Compile Include="..\DownloadMaster\Services\CommandLine\*.cs" Link="Shared\Services\CommandLine\%(Filename)%(Extension)" />
     <Compile Include="..\DownloadMaster\Services\Remote\*.cs" Link="Shared\Services\Remote\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.10.0" />
   </ItemGroup>
 </Project>

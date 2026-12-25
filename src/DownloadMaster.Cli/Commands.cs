@@ -45,6 +45,14 @@ public static class Commands
         // Settings changes above stay in memory: the command line never rewrites the app's settings.
         var manager = new DownloadManager(settings) { ComputeChecksums = false };
         var item = ManagerRemoteHost.CreateItem(url, folder, name, asVideo, current);
+        if (!asVideo && !a.Restart && FileDownloadStateStore.FindResumable(url, folder, name) is { } partial)
+        {
+            // Same link, same folder, unfinished: carry on in its .part file.
+            item = ManagerRemoteHost.CreateItem(url, folder, name, asVideo, current, partial.Id);
+            if (!a.Quiet)
+                Console.Error.WriteLine($"Continuing {Path.GetFileName(partial.OutputPath)} (use --restart to start over)");
+        }
+
         if (a.Headers.Count > 0)
             item.RequestHeaders = a.Headers;
 
@@ -139,7 +147,6 @@ public static class Commands
         // 2. A remote-control server on this computer (headless or desktop with remote access on).
         var settings = LoadSettings();
         var token = a.Token ?? settings.Current.RemoteAccessToken;
-        var server = a.Server ?? $"127.0.0.1:{a.Port ?? settings.Current.RemoteAccessPort}";
         if (!string.IsNullOrWhiteSpace(token))
         {
             string? relative = null;
@@ -152,7 +159,8 @@ public static class Commands
             relative = a.Output;
             try
             {
-                using var http = RemoteClient(server, token);
+                var (http, server) = RemoteConnection.Open(a, settings.Current, token);
+                using var _ = http;
                 using var response = await http.PostAsJsonAsync("api/v1/downloads",
                     new RemoteAddRequest { Url = a.Url!, Folder = relative, Name = name, Video = a.Video ? true : null },
                     RemoteJsonContext.Default.RemoteAddRequest);
@@ -165,8 +173,14 @@ public static class Commands
                 Console.Error.WriteLine($"The server at {server} refused: {await ErrorText(response)}");
                 return response.StatusCode == HttpStatusCode.BadRequest ? ExitCodes.Usage : ExitCodes.Unreachable;
             }
-            catch (HttpRequestException)
+            catch (HttpRequestException ex)
             {
+                if (a.Server is not null || RemoteConnection.Find(ex) is not null)
+                {
+                    Console.Error.WriteLine(RemoteConnection.Explain(ex, a.Server ?? "this computer"));
+                    return ExitCodes.Unreachable;
+                }
+
                 // nothing listening
             }
         }
@@ -202,11 +216,86 @@ public static class Commands
 
     // ---- list --------------------------------------------------------------------------------
 
-    public static async Task<int> ListAsync(CliArguments a)
+    public static Task<int> ListAsync(CliArguments a) => WithServerAsync(a, async (http, server) =>
+    {
+        var (items, error) = await FetchListAsync(http, server);
+        if (items is null)
+            return error;
+        if (items.Count == 0)
+        {
+            Console.WriteLine("No downloads.");
+            return ExitCodes.Ok;
+        }
+
+        foreach (var d in items)
+        {
+            var details = string.Join("  ", new[] { d.Size, d.Speed, d.Eta }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            Console.WriteLine($"{ShortId(d)}  {d.Status,-11} {d.Progress,5:0.#}%  {NameOf(d)}  {details}".TrimEnd());
+        }
+
+        return ExitCodes.Ok;
+    });
+
+    // ---- pause / resume / cancel --------------------------------------------------------------
+
+    public static Task<int> ActAsync(CliArguments a) => WithServerAsync(a, async (http, server) =>
+    {
+        var (items, error) = await FetchListAsync(http, server);
+        if (items is null)
+            return error;
+
+        var matches = items.Where(d => d.Id.StartsWith(a.Target!, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (matches.Count != 1)
+        {
+            Console.Error.WriteLine(matches.Count == 0
+                ? $"No download with id {a.Target} (see 'list')."
+                : $"Several downloads start with {a.Target}: {string.Join(", ", matches.Select(m => m.Id))}");
+            return ExitCodes.Usage;
+        }
+
+        var download = matches[0];
+        var possible = a.Command switch
+        {
+            "pause" => download.CanPause,
+            "resume" => download.CanResume,
+            _ => download.CanCancel
+        };
+        if (!possible)
+        {
+            Console.Error.WriteLine($"Cannot {a.Command} {NameOf(download)}: it is {download.Status.ToLowerInvariant()}.");
+            return ExitCodes.Failed;
+        }
+
+        using var response = await http.PostAsync($"api/v1/downloads/{download.Id}/{a.Command}", null);
+        if (!response.IsSuccessStatusCode)
+        {
+            Console.Error.WriteLine($"The server at {server} refused: {await ErrorText(response)}");
+            return ExitCodes.Failed;
+        }
+
+        Console.WriteLine($"{a.Command switch { "pause" => "Paused", "resume" => "Resumed", _ => "Cancelled" }}: {NameOf(download)}");
+        return ExitCodes.Ok;
+    });
+
+    private static string ShortId(RemoteDownload d) => d.Id.Length > 8 ? d.Id[..8] : d.Id;
+
+    private static string NameOf(RemoteDownload d) => string.IsNullOrWhiteSpace(d.FileName) ? d.Title : d.FileName;
+
+    private static async Task<(List<RemoteDownload>? Items, int Error)> FetchListAsync(HttpClient http, string server)
+    {
+        using var response = await http.GetAsync("api/v1/downloads");
+        if (response.IsSuccessStatusCode)
+            return (await response.Content.ReadFromJsonAsync(RemoteJsonContext.Default.ListRemoteDownload) ?? [], ExitCodes.Ok);
+
+        Console.Error.WriteLine($"The server at {server} refused: {await ErrorText(response)}");
+        return (null, ExitCodes.Unreachable);
+    }
+
+    /// <summary>Runs a command against the chosen server and explains connection problems.</summary>
+    private static async Task<int> WithServerAsync(CliArguments a, Func<HttpClient, string, Task<int>> command)
     {
         var settings = LoadSettings();
         var token = a.Token ?? settings.Current.RemoteAccessToken;
-        var server = a.Server ?? $"127.0.0.1:{a.Port ?? settings.Current.RemoteAccessPort}";
         if (string.IsNullOrWhiteSpace(token))
         {
             Console.Error.WriteLine("No pairing token: pass --token, or turn on remote access / run 'serve' on this computer first.");
@@ -215,33 +304,13 @@ public static class Commands
 
         try
         {
-            using var http = RemoteClient(server, token);
-            using var response = await http.GetAsync("api/v1/downloads");
-            if (!response.IsSuccessStatusCode)
-            {
-                Console.Error.WriteLine($"The server at {server} refused: {await ErrorText(response)}");
-                return ExitCodes.Unreachable;
-            }
-
-            var items = await response.Content.ReadFromJsonAsync(RemoteJsonContext.Default.ListRemoteDownload) ?? [];
-            if (items.Count == 0)
-            {
-                Console.WriteLine("No downloads.");
-                return ExitCodes.Ok;
-            }
-
-            foreach (var d in items)
-            {
-                var name = string.IsNullOrWhiteSpace(d.FileName) ? d.Title : d.FileName;
-                var details = string.Join("  ", new[] { d.Size, d.Speed, d.Eta }.Where(s => !string.IsNullOrWhiteSpace(s)));
-                Console.WriteLine($"{d.Id[..8]}  {d.Status,-11} {d.Progress,5:0.#}%  {name}  {details}".TrimEnd());
-            }
-
-            return ExitCodes.Ok;
+            var (http, server) = RemoteConnection.Open(a, settings.Current, token);
+            using (http)
+                return await command(http, server);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            Console.Error.WriteLine($"No DownloadMaster server at {server} ({ex.Message}).");
+            Console.Error.WriteLine(RemoteConnection.Explain(ex, a.Server ?? "this computer"));
             return ExitCodes.Unreachable;
         }
     }
@@ -272,14 +341,19 @@ public static class Commands
         var saveFolder = Path.GetFullPath(a.Output ?? current.DefaultSavePath);
         Directory.CreateDirectory(saveFolder);
         var manager = new DownloadManager(settings);
-        var host = new ManagerRemoteHost(manager, settings, saveFolder);
+        var host = new ManagerRemoteHost(manager, settings, saveFolder, "server-queue.json");
         host.ItemAdded += item =>
         {
             Log($"Added: {item.Url}");
             item.PropertyChanged += (_, e) => LogStatus(item, e);
         };
 
-        using var server = new RemoteServer(host, token, headless: true);
+        using var server = new RemoteServer(
+            host,
+            token,
+            headless: true,
+            a.Https ?? current.RemoteAccessHttps ? RemoteCertificate.LoadOrCreate(a.LinkHost is null ? null : [a.LinkHost.Split(':')[0]]) : null,
+            a.LinkHost);
         var port = a.Port ?? current.RemoteAccessPort;
         if (!server.TryStart(port, a.Network, out var error))
         {
@@ -297,12 +371,22 @@ public static class Commands
         HookBridge(bridge, host, current, saveFolder);
         var bridgeOn = bridge.TryStart(out var bridgeError);
 
+        // Only once the port is ours: a second server started by mistake must not touch the first one's list.
+        var restored = await host.RestoreAsync();
+
         Console.WriteLine($"DownloadMaster server {version} — saving to {saveFolder}");
+        if (host.Items.Count > 0)
+            Console.WriteLine($"Restored {host.Items.Count} downloads, continuing {restored}.");
         Console.WriteLine(a.Network
             ? $"Listening on port {server.Port} (home network). Open on your phone:"
             : $"Listening on 127.0.0.1:{server.Port} (this computer only; add --network for your phone). Open:");
-        foreach (var link in server.PairingLinks())
+        var links = server.PairingLinks();
+        foreach (var link in links)
             Console.WriteLine($"  {link}");
+        if (server.Fingerprint is { } fingerprint)
+            Console.WriteLine($"Certificate SHA-256 {fingerprint}\n(self-signed: the browser warns once; compare the fingerprint, then continue)");
+        if ((a.Network || a.LinkHost is not null) && links.Count > 0 && !Console.IsOutputRedirected)
+            Console.WriteLine(RemoteQr.Text(links[0]));
         Console.WriteLine(bridgeOn
             ? $"Browser extension bridge: 127.0.0.1:{LocalBridgeServer.Port}"
             : $"Browser extension bridge not started: {bridgeError}");
@@ -317,8 +401,7 @@ public static class Commands
             // stopping
         }
 
-        foreach (var item in host.Items.Where(i => i.CanCancel))
-            manager.Cancel(item); // partial files and resume state stay on disk
+        host.SaveAndStop(); // partial files and resume state stay on disk
 
         Console.WriteLine("Server stopped.");
         return ExitCodes.Ok;
@@ -390,14 +473,6 @@ public static class Commands
         var settings = new SettingsService();
         settings.Load();
         return settings;
-    }
-
-    private static HttpClient RemoteClient(string server, string token)
-    {
-        var baseUri = server.Contains("://", StringComparison.Ordinal) ? server : $"http://{server}";
-        var http = new HttpClient { BaseAddress = new Uri(baseUri.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(10) };
-        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return http;
     }
 
     private static async Task<string> ErrorText(HttpResponseMessage response)

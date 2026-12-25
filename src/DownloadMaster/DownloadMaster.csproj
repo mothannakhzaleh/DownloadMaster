@@ -28,6 +28,7 @@
     <PackageReference Include="Avalonia.Controls.DataGrid" Version="11.3.13" />
     <PackageReference Include="FFMpegCore" Version="5.1.0" />
     <PackageReference Include="Magick.NET-Q16-AnyCPU" Version="15.1.0" />
+    <PackageReference Include="QRCoder" Version="1.10.0" />
     <!-- Windows voices only; guarded with OperatingSystem.IsWindows() at runtime. -->
     <PackageReference Include="System.Speech" Version="8.0.0" />
   </ItemGroup>

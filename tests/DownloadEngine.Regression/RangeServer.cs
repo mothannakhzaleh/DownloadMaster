@@ -42,6 +42,9 @@ public sealed class RangeServer : IAsyncDisposable
     /// <summary>Paths served without range support (always 200 + whole file, no Accept-Ranges).</summary>
     public ConcurrentDictionary<string, bool> NoRanges { get; } = new();
 
+    /// <summary>path → Last-Modified header value (RFC 1123).</summary>
+    public ConcurrentDictionary<string, string> LastModified { get; } = new();
+
     /// <summary>Bytes/sec for a request (0 = full speed), decided per request.</summary>
     public Func<string, long, long> Throttle { get; set; } = (_, _) => 0;
 
@@ -134,6 +137,8 @@ public sealed class RangeServer : IAsyncDisposable
             var extra = new StringBuilder();
             if (!NoRanges.ContainsKey(path))
                 extra.Append("Accept-Ranges: bytes\r\n");
+            if (LastModified.TryGetValue(path, out var modified))
+                extra.Append($"Last-Modified: {modified}\r\n");
             if (partial)
                 extra.Append($"Content-Range: bytes {start}-{end}/{content.Length}\r\n");
 
