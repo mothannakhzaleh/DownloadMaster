@@ -13,6 +13,7 @@ VideoDownloader/
 ├── .github/workflows/
 │   ├── ci.yml                       # Build + tests on Windows / Linux / macOS, extension check
 │   ├── release.yml                  # Tag v* → GitHub Release; push to master → "nightly" release
+│   ├── chrome-web-store.yml         # Tagged release → upload the extension to the store (needs a key, see docs)
 │   └── promote-nightly.yml          # Green nightly (CI + Release passed) → latest release
 ├── src/
 │   ├── DownloadMaster/              # The app (see below)
@@ -30,6 +31,7 @@ VideoDownloader/
 │   ├── extension/                   # node:test suites for the browser extension
 │   └── DownloadEngine.Regression/   # Multi-connection engine checks against a local range server
 ├── scripts/                         # .bat (Windows) and .sh (Linux / macOS)
+│   ├── publish-chrome.mjs           # Chrome Web Store upload, used by chrome-web-store.yml
 │   ├── build-extension.mjs          # Chrome and Firefox builds → ship/extension/
 │   ├── setup-tools    build    run    test    publish    clean.bat    release-github.bat
 │   └── screenshots.ps1              # Regenerates docs/images from the ship build

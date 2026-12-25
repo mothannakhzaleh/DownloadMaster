@@ -282,6 +282,7 @@ Official builds run on **GitHub-hosted runners**, not your machine.
 | [`release.yml`](.github/workflows/release.yml) — nightly | Every push to `master` (code changes) | Same packages as a release, published to the single `nightly` release (replaced each time; a pre-release until green) |
 | [`promote-nightly.yml`](.github/workflows/promote-nightly.yml) | CI or Release finished on `master` | Marks the nightly as the latest release once CI and Release both passed for its commit |
 | [`release.yml`](.github/workflows/release.yml) — release | Push of a `v*` tag (or manual run) | Standalone builds for `win-x64`, `linux-x64`, `osx-arm64`, `osx-x64` with yt-dlp + FFmpeg, macOS `.app`, the extension zip, checksums, and the GitHub Release |
+| [`chrome-web-store.yml`](.github/workflows/chrome-web-store.yml) | After a tagged release, or manual run | Uploads the extension to the Chrome Web Store and sends it to review; skipped until [set up](docs/chrome-web-store.md#automatic-upload-from-github) |
 
 Cut a release:
 

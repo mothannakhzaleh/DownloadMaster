@@ -659,3 +659,11 @@ jobs:
         run: |
           gh release edit nightly --repo "$GITHUB_REPOSITORY" --prerelease --latest=false
           gh release view nightly --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq '.isPrerelease' | grep -qx true
+
+  chrome-web-store:
+    name: Chrome Web Store
+    needs: [version, release]
+    if: needs.version.outputs.nightly != 'true' && needs.version.outputs.prerelease != 'true'
+    uses: ./.github/workflows/chrome-web-store.yml
+    secrets:
+      CWS_SERVICE_ACCOUNT: ${{ secrets.CWS_SERVICE_ACCOUNT }}

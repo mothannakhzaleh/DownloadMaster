@@ -21,6 +21,33 @@ Each new upload needs a higher `version` in `src/browser-extension/manifest.json
 installs without a prompt and the extension is not disabled. `nativeMessaging` is optional and asked for only when
 the user turns on the native helper.
 
+## Automatic upload from GitHub
+
+`.github/workflows/chrome-web-store.yml` uploads the extension and sends it to review after every tagged release
+(`git push origin vX.Y.Z`), not for nightlies or pre-releases. Google still reviews each version; once approved it goes
+live by itself. The version is the one in `src/browser-extension/manifest.json`: if the store already has it, or
+another version is still in review, the workflow says so and changes nothing. By hand: **Actions → Chrome Web Store →
+Run workflow**; that uploads only a draft unless you untick the box.
+
+Set it up once (it does nothing until then). The extension must already be in the store, with the listing and privacy
+tabs filled in, and your Google account needs 2-step verification.
+
+1. In the [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the
+   **Chrome Web Store API**.
+2. **IAM & Admin → Service Accounts → Create service account**. It needs no roles. Open it, then **Keys → Add key →
+   JSON**; a file is downloaded.
+3. In the [Developer Dashboard](https://chrome.google.com/webstore/devconsole), **Account**, add the service account's
+   email address (one per publisher).
+4. In the GitHub repository, **Settings → Secrets and variables → Actions**:
+   - secret `CWS_SERVICE_ACCOUNT`: the whole content of the JSON file
+   - variable `CWS_PUBLISHER_ID`: the id under **Publisher → Settings** in the Developer Dashboard
+   - variable `CWS_EXTENSION_ID`: the 32-letter id of the extension
+5. Delete the JSON file. Whoever has it can publish updates to your users: never commit it or send it to anyone.
+6. Try it with **Run workflow** (draft only).
+
+When a new version adds permissions or changes what data is used, update the privacy tab in the dashboard before the
+release; the API cannot do that.
+
 ## Store listing
 
 **Name:** DownloadMaster

@@ -1,0 +1,63 @@
+# Uploads the extension to the Chrome Web Store and sends it to review.
+# Runs after every tagged release (called by release.yml; not for nightlies or pre-releases), or by hand:
+# Actions -> Chrome Web Store -> Run workflow. The version is the one in the extension's manifest.json.
+# Does nothing until the secret and the two variables exist: see docs/chrome-web-store.md.
+name: Chrome Web Store
+
+on:
+  workflow_call:
+    secrets:
+      CWS_SERVICE_ACCOUNT:
+        required: false
+  workflow_dispatch:
+    inputs:
+      upload_only:
+        description: 'Only upload a draft; submit it yourself in the Developer Dashboard'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chrome-web-store
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Upload and submit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+      CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Is it set up?
+        id: setup
+        env:
+          HAS_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT != '' }}
+        run: |
+          if [ "$HAS_KEY" = "true" ] && [ -n "$CWS_PUBLISHER_ID" ] && [ -n "$CWS_EXTENSION_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Chrome Web Store upload skipped: it is not set up (docs/chrome-web-store.md)."
+          fi
+
+      - name: Test and package
+        if: steps.setup.outputs.ready == 'true'
+        run: |
+          node --test tests/extension/*.test.js
+          node scripts/build-extension.mjs --out out/extension
+          (cd out/extension/chrome && zip -q -r -X "$GITHUB_WORKSPACE/out/extension.zip" .)
+
+      - name: Upload
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          CWS_SERVICE_ACCOUNT: ${{ secrets.CWS_SERVICE_ACCOUNT }}
+          UPLOAD_ONLY: ${{ inputs.upload_only }}
+        run: |
+          version="$(node -p "require('./out/extension/chrome/manifest.json').version")"
+          node scripts/publish-chrome.mjs out/extension.zip "$version" $([ "$UPLOAD_ONLY" = "true" ] && echo --upload-only)
