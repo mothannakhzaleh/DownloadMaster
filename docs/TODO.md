@@ -9,7 +9,7 @@ Done items are removed; see the git history and README for what already ships.
 - **Status:** CI builds and tests pass on Windows, Linux and macOS; nobody has run the packages by hand yet.
 - Launch the macOS `.dmg` / `.app` (Apple Silicon and Intel) and the Linux `.deb` / `.tar.gz` on a desktop.
 - Windows setup `.exe`: checked in December 2026 (install, tools, downloads, PATH option, update over a running older
-  version, uninstall). Look at the next release once: its installer should close a running app by itself.
+  version, uninstall).
 - Browser to app: a download with a login went from Chromium through the extension into the real app (December 2026).
   Still open: the same with a video, in Edge, and with the installed app and the store's extension.
 - Open the remote-control page on a phone over Wi-Fi: scan the QR code, accept the certificate (Windows asks to allow
