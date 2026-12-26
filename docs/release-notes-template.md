@@ -12,7 +12,9 @@
 
 #### Updates
 
-- The installed Windows version updates itself: *Update now* in the notice, or *About* → *Check for updates*
+- The installed Windows version updates itself: *Update now* in the notice, or *About* → *Check for updates*. Most
+  updates are small, because the tools (yt-dlp, FFmpeg, Deno) stay
+- The Windows packages are smaller: FFmpeg and FFprobe share their files
 
 #### Instagram
 

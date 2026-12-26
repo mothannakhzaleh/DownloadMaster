@@ -13,7 +13,8 @@ public sealed record AppSetup(AppRelease Release, string Path, string Sha256);
 /// <summary>
 /// Installs a new DownloadMaster over this one: downloads the setup program of the latest release, compares it with
 /// the checksum published there, and starts it when the user says so. Only for the installed Windows version; a
-/// portable copy and the other systems get the download page. An interrupted download continues later.
+/// portable copy and the other systems get the download page. When the tools (yt-dlp, FFmpeg, Deno) here are still
+/// good enough for the new version, it takes the small "update" file, which leaves them out. An interrupted download continues later.
 /// </summary>
 public sealed partial class AppUpdater
 {
@@ -23,9 +24,16 @@ public sealed partial class AppUpdater
 
     private readonly AppUpdateChecker _checker;
 
-    public AppUpdater(AppUpdateChecker? checker = null) => _checker = checker ?? new AppUpdateChecker();
+    private readonly int _tools;
 
-    [GeneratedRegex(@"^DownloadMaster-[0-9A-Za-z.\-]{1,60}-win-x64-setup\.exe$", RegexOptions.CultureInvariant)]
+    /// <param name="tools">Number of the tool set that is installed; default: this copy's own.</param>
+    public AppUpdater(AppUpdateChecker? checker = null, int? tools = null)
+    {
+        _checker = checker ?? new AppUpdateChecker();
+        _tools = tools ?? InstalledTools();
+    }
+
+    [GeneratedRegex(@"^DownloadMaster-[0-9A-Za-z.\-]{1,60}-win-x64-(setup|update)\.exe$", RegexOptions.CultureInvariant)]
     private static partial Regex SetupRegex();
 
     /// <summary>The setup program put this copy here, so it can replace it.</summary>
@@ -52,12 +60,14 @@ public sealed partial class AppUpdater
             if (!sums.TryGetValue("version.json", out var aboutSum)
                 || !aboutSum.Equals(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(about))), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The new version is being published right now. Try again in a few minutes.");
-            var asset = sums.Keys.SingleOrDefault(name => SetupRegex().IsMatch(name))
+            string? Find(string kind) => sums.Keys.SingleOrDefault(name => SetupRegex().Match(name).Groups[1].Value == kind);
+            var small = release.Tools > 0 && _tools >= release.Tools ? Find("update") : null;
+            var asset = small ?? Find("setup")
                 ?? throw new InvalidDataException("The new version has no setup program for Windows.");
             var expected = sums[asset];
 
             Directory.CreateDirectory(Folder);
-            var path = Path.Combine(Folder, $"{Prefix}{release.Build}.exe");
+            var path = Path.Combine(Folder, $"{Prefix}{release.Build}{(small is null ? "" : "-update")}.exe");
             RemoveOthers(release.Build);
             if (File.Exists(path))
             {
@@ -68,7 +78,7 @@ public sealed partial class AppUpdater
 
             var item = new DownloadItem
             {
-                Id = StateId(release.Build),
+                Id = StateId(release.Build) + (small is null ? "" : "u"),
                 Url = $"{files}/{asset}",
                 Kind = DownloadKind.DirectFile,
                 SaveFolder = Folder,
@@ -122,6 +132,21 @@ public sealed partial class AppUpdater
             Remove(b => b <= current);
     }
 
+    /// <summary>0 when a tool is missing: then the full setup program puts it back.</summary>
+    private static int InstalledTools()
+    {
+        try
+        {
+            string[] programs = [ToolLocator.BundledYtDlpPath, Path.Combine(ToolLocator.BundledToolsDir, "deno" + ToolLocator.ExeSuffix),
+                Path.Combine(ToolLocator.BundledFfmpegDir, "ffmpeg" + ToolLocator.ExeSuffix), Path.Combine(ToolLocator.BundledFfmpegDir, "ffprobe" + ToolLocator.ExeSuffix)];
+            return programs.All(File.Exists) && int.TryParse(File.ReadAllText(Path.Combine(ToolLocator.BundledToolsDir, "toolset.txt")).Trim(), out var number) ? number : 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
     private static void RemoveOthers(int build) => Remove(b => b != build);
 
     private static void Remove(Func<int, bool> unwanted)
@@ -137,6 +162,7 @@ public sealed partial class AppUpdater
 
             YtDlpUpdater.TryDelete(file);
             FileDownloadStateStore.Delete(StateId(build));
+            FileDownloadStateStore.Delete(StateId(build) + "u");
         }
     }
 

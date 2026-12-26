@@ -6,7 +6,8 @@ using System.Text.RegularExpressions;
 
 namespace DownloadMaster.Services;
 
-public sealed record AppRelease(string Version, int Build);
+/// <param name="Tools">Number of the tool set (yt-dlp, FFmpeg, Deno) it needs, see packaging/toolset.txt; 0: not stated.</param>
+public sealed record AppRelease(string Version, int Build, int Tools = 0);
 
 /// <summary>
 /// Is a newer DownloadMaster out? Reads the small "version.json" of the latest release. It only tells;
@@ -70,7 +71,7 @@ public sealed partial class AppUpdateChecker
             && root.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { } version && VersionRegex().IsMatch(version)
             && root.TryGetProperty("build", out var b) && b.ValueKind == JsonValueKind.Number && b.TryGetInt32(out var build)
             && build > _build
-            ? new AppRelease(version, build)
+            ? new AppRelease(version, build, root.TryGetProperty("tools", out var t) && t.ValueKind == JsonValueKind.Number && t.TryGetInt32(out var tools) ? tools : 0)
             : null;
     }
 

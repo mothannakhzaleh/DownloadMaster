@@ -20,6 +20,12 @@
   #define PublishDir AddBackslash(SourcePath) + "..\..\ship\win-x64"
 #endif
 
+#ifdef WithoutTools
+  #define ToolsExclude ",\tools\*"
+#else
+  #define ToolsExclude ""
+#endif
+
 #define AppName "DownloadMaster"
 #define AppExeName "DownloadMaster.exe"
 #define CliExeName "downloadmaster-cli.exe"
@@ -27,9 +33,14 @@
 ; The command-line tool is optional: the PATH task only appears when it was published.
 #define HaveCli FileExists(AddBackslash(PublishDir) + CliExeName)
 
+;
+; /DWithoutTools=N builds the small update: everything but the tools folder. It only installs over a copy
+; that has tool set N or later (packaging/toolset.txt; raise that number when the app needs other tools).
+#define AppGuid "{64B15D6F-A9FE-44E8-B95E-DC749D7A19CD}"
+
 [Setup]
 ; Never change AppId: it identifies the installation for upgrades and uninstall.
-AppId={{64B15D6F-A9FE-44E8-B95E-DC749D7A19CD}
+AppId={{#AppGuid}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
@@ -81,9 +92,13 @@ Name: "addtopath"; Description: "Add the command-line tool (downloadmaster-cli) 
 [InstallDelete]
 ; An installed copy must never run in portable mode.
 Type: files; Name: "{app}\DownloadMaster.portable"
+#ifndef WithoutTools
+; Their names change with the FFmpeg version.
+Type: files; Name: "{app}\tools\ffmpeg\*.dll"
+#endif
 
 [Files]
-Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "\DownloadMaster.portable";Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "\DownloadMaster.portable{#ToolsExclude}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
@@ -101,6 +116,21 @@ Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: StartedByUpdater
 [Code]
 const
   UserEnvKey = 'Environment';
+
+#ifdef WithoutTools
+{ The tools are not in this file, so they have to be there already. }
+function InitializeSetup: Boolean;
+var
+  Folder: string;
+  Number: AnsiString;
+begin
+  Result := RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppGuid}_is1', 'InstallLocation', Folder)
+    and LoadStringFromFile(AddBackslash(Folder) + 'tools\toolset.txt', Number)
+    and (StrToIntDef(Trim(String(Number)), 0) >= {#WithoutTools});
+  if not Result then
+    SuppressibleMsgBox('This file only updates an installed DownloadMaster. Please use the setup program instead:' + #13#10 + '{#AppUrl}/releases/latest', mbError, MB_OK, IDOK);
+end;
+#endif
 
 function StartedByUpdater: Boolean;
 begin

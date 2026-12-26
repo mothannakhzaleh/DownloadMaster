@@ -154,18 +154,21 @@ runs:
         chmod +x "out/publish/tools/$exe"
         ls -la out/publish/tools
 
+    # The "shared" build: ffmpeg and ffprobe use the same DLLs instead of each containing everything.
     - name: Bundle FFmpeg (Windows)
       if: runner.os == 'Windows'
       shell: bash
       run: |
         mkdir -p out/dl out/publish/tools/ffmpeg
-        curl -fsSL --retry 3 -o out/dl/ffmpeg.zip "$BTBN_BASE/ffmpeg-master-latest-win64-gpl.zip"
+        curl -fsSL --retry 3 -o out/dl/ffmpeg.zip "$BTBN_BASE/ffmpeg-master-latest-win64-gpl-shared.zip"
         7z x -y -oout/dl/ffmpeg out/dl/ffmpeg.zip > /dev/null
         for t in ffmpeg ffprobe; do
           f="$(find out/dl/ffmpeg -type f -path "*/bin/$t.exe" | head -n 1)"
           [ -n "$f" ] || { echo "::error::$t.exe not found in BtbN archive"; exit 1; }
           cp "$f" out/publish/tools/ffmpeg/
         done
+        cp "$(dirname "$f")"/*.dll out/publish/tools/ffmpeg/
+        for t in ffmpeg ffprobe; do "out/publish/tools/ffmpeg/$t.exe" -hide_banner -version | head -n 1; done
         ls -la out/publish/tools/ffmpeg
 
     - name: Bundle FFmpeg (Linux)
@@ -217,6 +220,11 @@ runs:
           rm -f out/publish/tools/ffmpeg/ffmpeg out/publish/tools/ffmpeg/ffprobe
           echo "::warning::FFmpeg not bundled for $RID - users need 'brew install ffmpeg'."
         fi
+
+    # The app compares it with "tools" in version.json: the same number means the small update is enough.
+    - name: Number of the tool set
+      shell: bash
+      run: cp packaging/toolset.txt out/publish/tools/toolset.txt
 
     - name: Package (Windows .zip)
       if: runner.os == 'Windows'
@@ -273,15 +281,14 @@ runs:
 
         $numeric = ($env:VERSION -split '[-+]')[0]
         $root = (Get-Location).Path
-        & $iscc `
-          "/DAppVersion=$env:VERSION" `
-          "/DNumericVersion=$numeric" `
-          "/DPublishDir=$root\out\publish" `
-          "/O$root\dist" `
-          "/F$env:PKG_NAME-setup" `
-          "$root\packaging\windows\DownloadMaster.iss"
-        if ($LASTEXITCODE -ne 0) { Write-Host "::error::ISCC failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
-        if (-not (Test-Path -LiteralPath "dist\$env:PKG_NAME-setup.exe")) { Write-Host '::error::installer not produced'; exit 1 }
+        # "update" is the setup without the tools folder, for the app's own updater.
+        foreach ($kind in 'setup', 'update') {
+          $options = @("/DAppVersion=$env:VERSION", "/DNumericVersion=$numeric", "/DPublishDir=$root\out\publish", "/O$root\dist", "/F$env:PKG_NAME-$kind")
+          if ($kind -eq 'update') { $options += "/DWithoutTools=$((Get-Content packaging\toolset.txt -Raw).Trim())" }
+          & $iscc @options "$root\packaging\windows\DownloadMaster.iss"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::ISCC failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
+          if (-not (Test-Path -LiteralPath "dist\$env:PKG_NAME-$kind.exe")) { Write-Host "::error::$kind not produced"; exit 1 }
+        }
         Get-ChildItem dist
 
     # What the app's own updater does: run the setup over the running app and be started again.
@@ -290,31 +297,46 @@ runs:
       shell: pwsh
       run: |
         $setup = (Resolve-Path "dist\$env:PKG_NAME-setup.exe").Path
-        $exe = "$env:LOCALAPPDATA\Programs\DownloadMaster\DownloadMaster.exe"
+        $update = (Resolve-Path "dist\$env:PKG_NAME-update.exe").Path
+        $folder = "$env:LOCALAPPDATA\Programs\DownloadMaster"
+        $exe = "$folder\DownloadMaster.exe"
         $env:DOWNLOADMASTER_DATA_DIR = "$env:RUNNER_TEMP\update-test"
         function Get-App { Get-Process DownloadMaster -ErrorAction SilentlyContinue | Where-Object Path -eq $exe }
-        function Invoke-Setup([string[]]$Arguments) {
-          $p = Start-Process $setup -ArgumentList $Arguments -PassThru
-          if (-not $p.WaitForExit(180000)) { $p.Kill($true); throw 'the setup did not end' }
-          if ($p.ExitCode -ne 0) { throw "the setup exited with $($p.ExitCode)" }
+        function Invoke-Setup([string]$File, [string[]]$Arguments) {
+          $p = Start-Process $File -ArgumentList $Arguments -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill($true); throw "$File did not end" }
+          $p.ExitCode
         }
+        $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-'
 
-        Invoke-Setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-'
+        if ((Invoke-Setup $update $quiet) -eq 0 -or (Test-Path $exe)) { throw 'the update must refuse a computer without the app' }
+        New-Item -ItemType Directory -Force "$folder\tools\ffmpeg" | Out-Null
+        Set-Content "$folder\tools\ffmpeg\old-1.dll" 'from an older FFmpeg'
+        if ((Invoke-Setup $setup $quiet) -ne 0) { throw 'the setup failed' }
+        if (Test-Path "$folder\tools\ffmpeg\old-1.dll") { throw 'an old FFmpeg DLL was left' }
+        $tools = Get-ChildItem "$folder\tools" -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" }
         if (Get-App) { throw 'a normal silent install must not start the app' }
         Start-Process $exe
         Start-Sleep 10
         $old = Get-App
         if (-not $old) { throw 'the installed app does not run' }
 
-        # The same arguments as AppUpdater.SetupArguments.
-        Invoke-Setup '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CLOSEAPPLICATIONS', '/relaunch=1'
-        Start-Sleep 10
-        $new = Get-App
-        if (@($new).Count -ne 1 -or $new.Id -eq $old.Id) { throw "expected one new app after the update (before: $($old.Id), after: $($new.Id))" }
-        Write-Host "Updated and started again: $($old.Id) -> $($new.Id)"
+        foreach ($file in $setup, $update) {
+          # The same arguments as AppUpdater.SetupArguments.
+          if ((Invoke-Setup $file ('/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CLOSEAPPLICATIONS', '/relaunch=1')) -ne 0) { throw "$file failed" }
+          Start-Sleep 10
+          $new = Get-App
+          if (@($new).Count -ne 1 -or $new.Id -eq $old.Id) { throw "expected one new app after the update (before: $($old.Id), after: $($new.Id))" }
+          Write-Host "$(Split-Path $file -Leaf): updated and started again: $($old.Id) -> $($new.Id)"
+          $old = $new
+        }
+        $after = Get-ChildItem "$folder\tools" -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" }
+        if (Compare-Object $tools $after) { throw 'the update changed the tools' }
 
         $new | Stop-Process -Force
         Start-Process "$env:LOCALAPPDATA\Programs\DownloadMaster\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+        Start-Sleep 5
+        if (Test-Path "$folder\tools\ffmpeg\ffmpeg.exe") { throw 'uninstalling after an update left the tools' }
 
     - name: Package (Linux .tar.gz)
       if: runner.os == 'Linux'

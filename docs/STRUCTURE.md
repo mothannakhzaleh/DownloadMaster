@@ -124,6 +124,8 @@ src/DownloadMaster/
   `AppUpdateChecker` compares the two once a day. Builds made by hand have number 0 and never ask.
   `AppUpdater` downloads the setup program into `updates/` in the data folder, checks it against `SHA256SUMS.txt` (which
   also lists `version.json`, so both are from one build) and runs it with `/SILENT /relaunch=1`.
+  With the same tool set it takes the small `-update.exe` (no yt-dlp, FFmpeg, Deno). Raise `packaging/toolset.txt` when the
+  app needs newer tools, or now and then for their security fixes: everybody then gets the full setup once.
 - **Unexpected errors**: `CrashLog` writes them to `logs/` (newest 10, addresses shortened); an error in a window is
   shown and the app goes on, unless they keep coming.
 - **Expired links**: HTTP 403/410 keeps the `.part`; catching the same file again offers to continue it.

@@ -510,6 +510,27 @@ await Run("app update: setup program is downloaded, checked, cleaned up", async 
     Check(Has(1), "one that is still to be installed stays");
     AppUpdater.RemoveInstalled(31);
     Check(Has(0), "removed once installed");
+
+    // The small file, only when the tools here are good enough for the new version.
+    const string smallAsset = "DownloadMaster-nightly-win-x64-update.exe";
+    var smallSetup = MakeData(50_000, seed: 92);
+    async Task<string> Chosen(int needed, int installed, bool offered = true)
+    {
+        about = Encoding.ASCII.GetBytes($$"""{"version":"2.0.0-nightly.31","build":31,"tools":{{needed}}}""");
+        Publish();
+        files.Files[latest + smallAsset] = smallSetup;
+        if (offered)
+            files.Files[latest + "SHA256SUMS.txt"] = [.. files.Files[latest + "SHA256SUMS.txt"], .. Encoding.ASCII.GetBytes($"{Sha(smallSetup)}  {smallAsset}\n")];
+        var got = (await new AppUpdater(new AppUpdateChecker(files.Url("/up"), 30), installed).DownloadAsync())!;
+        var hash = Sha(File.ReadAllBytes(got.Path));
+        return hash == Sha(smallSetup) ? "small" : hash == Sha(setup) ? "full" : "wrong";
+    }
+
+    Check(await Chosen(2, 2) == "small" && await Chosen(2, 3) == "small", "same tools: the small file");
+    Check(await Chosen(2, 1) == "full" && await Chosen(2, 0) == "full" && await Chosen(0, 1) == "full", "older, missing or unknown tools: the full setup");
+    Check(await Chosen(2, 2, offered: false) == "full", "a release without the small file");
+    AppUpdater.RemoveInstalled(31);
+    Check(Has(0), "both kinds are removed");
 });
 
 await Run("yt-dlp update: newest, checksum, broken program, old versions", async () =>
@@ -542,16 +563,18 @@ await Run("yt-dlp update: newest, checksum, broken program, old versions", async
 
     int Installed() => ToolLocator.UpdatedYtDlps().Count;
     int Files() => Directory.Exists(ToolLocator.UpdatedToolsDir) ? Directory.GetFiles(ToolLocator.UpdatedToolsDir).Count(f => !f.EndsWith("update.lock")) : 0;
+    // Windows lists a deleted program until the antivirus lets go of it.
+    bool Has(int count) => SpinWait.SpinUntil(() => Files() == count, TimeSpan.FromSeconds(5));
 
     Publish(version, program, checksum: new string('a', 64));
-    Check((await Refused()).Contains("checksum") && Files() == 0, "a wrong checksum is refused, nothing stays");
+    Check((await Refused()).Contains("checksum") && Has(0), "a wrong checksum is refused, nothing stays");
     Check(started.All(p => !p.Contains("download-")), "a program with a wrong checksum must never be started");
     Publish(version, program);
     reports = null;
-    Check((await Refused()).Contains("does not work") && Files() == 0, "a program that does not start is refused");
+    Check((await Refused()).Contains("does not work") && Has(0), "a program that does not start is refused");
     files.Redirects["/yt/releases/latest"] = "/yt/releases/tag/..%2Fevil";
     files.Files["/yt/releases/tag/..%2Fevil"] = "page"u8.ToArray();
-    Check((await Refused()).Contains("newest") && Files() == 0, "an odd version name is refused");
+    Check((await Refused()).Contains("newest") && Has(0), "an odd version name is refused");
 
     Publish(version, program);
     using (new FileStream(Path.Combine(ToolLocator.UpdatedToolsDir, "update.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
@@ -572,7 +595,7 @@ await Run("yt-dlp update: newest, checksum, broken program, old versions", async
         var stopped = false;
         try { await updater.UpdateAsync(null, closed.Token); }
         catch (OperationCanceledException) { stopped = true; }
-        Check(stopped && Installed() == 0 && Files() == 1, $"stopped half-way ({Files()} files)");
+        Check(stopped && Installed() == 0 && Has(1), $"stopped half-way ({Files()} files)");
     }
 
     files.Throttle = (_, _) => 0;
@@ -581,7 +604,7 @@ await Run("yt-dlp update: newest, checksum, broken program, old versions", async
     var result = await updater.UpdateAsync(new DirectProgress(p => seen = p));
     Check(result is { Updated: true, Version: version } && seen == 1, $"updated ({result}, {seen})");
     Check(files.Log.Skip(before).Where(q => q.Path == programPath).All(q => q.RangeStart is > 0), "continues instead of starting over");
-    Check(Files() == 1 && !WebFileMark.IsSet(ToolLocator.UpdatedYtDlpPath(version)), "nothing but the program is left, without a web mark");
+    Check(Has(1) && !WebFileMark.IsSet(ToolLocator.UpdatedYtDlpPath(version)), "nothing but the program is left, without a web mark");
     Check(ToolLocator.YtDlpExecutable == ToolLocator.UpdatedYtDlpPath(version) && ToolLocator.YtDlpVersion == version, $"in use: {ToolLocator.YtDlpExecutable}");
     Check(Sha(File.ReadAllBytes(ToolLocator.YtDlpExecutable!)) == Sha(program), "content");
     if (!OperatingSystem.IsWindows())
@@ -623,7 +646,7 @@ await Run("yt-dlp update: newest, checksum, broken program, old versions", async
         var foreign = false;
         try { await updater.UpdateAsync(); }
         catch (NotSupportedException) { foreign = true; }
-        Check(foreign && Files() == 0, "a yt-dlp from a package manager is left to it");
+        Check(foreign && Has(0), "a yt-dlp from a package manager is left to it");
     }
     finally
     {

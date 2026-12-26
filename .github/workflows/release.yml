@@ -174,8 +174,8 @@ jobs:
       # The app reads it from the latest release to tell its user about a new version (AppUpdateChecker).
       - name: Version file
         run: |
-          printf '{"version":"%s","build":%d}\n' "$VERSION" "$GITHUB_RUN_NUMBER" > dist/version.json
-          node -e 'const v = JSON.parse(require("fs").readFileSync("dist/version.json", "utf8")); if (!v.version || !(v.build > 0)) process.exit(1); console.log(v)'
+          printf '{"version":"%s","build":%d,"tools":%d}\n' "$VERSION" "$GITHUB_RUN_NUMBER" "$(tr -d '\r\n' < packaging/toolset.txt)" > dist/version.json
+          node -e 'const v = JSON.parse(require("fs").readFileSync("dist/version.json", "utf8")); if (!v.version || !(v.build > 0) || !(v.tools > 0)) process.exit(1); console.log(v)'
 
       - name: Checksums
         run: |
@@ -202,6 +202,7 @@ jobs:
               echo "| System | File |"
               echo "|--------|------|"
               echo "| Windows x64 — installer | \`DownloadMaster-nightly-win-x64-setup.exe\` |"
+              echo "| Windows x64 — small update | \`DownloadMaster-nightly-win-x64-update.exe\` (what the installed app downloads to update itself) |"
               echo "| Windows x64 — zip | \`DownloadMaster-nightly-win-x64.zip\` |"
               echo "| Windows x64 — portable | \`DownloadMaster-nightly-win-x64-portable.zip\` (keeps its data in \`data/\` next to the app) |"
               echo "| macOS Apple Silicon | \`DownloadMaster-nightly-osx-arm64.dmg\` or \`.zip\` |"
