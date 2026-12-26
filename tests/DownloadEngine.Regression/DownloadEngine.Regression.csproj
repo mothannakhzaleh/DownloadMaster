@@ -36,6 +36,8 @@
     <Compile Include="..\..\src\DownloadMaster\Services\Downloads\HttpFileDownloadService.cs" Link="Linked\HttpFileDownloadService.cs" />
     <Compile Include="..\..\src\DownloadMaster\Services\Downloads\DownloadHttp.cs" Link="Linked\DownloadHttp.cs" />
     <Compile Include="..\..\src\DownloadMaster\Services\Downloads\YtDlpUpdater.cs" Link="Linked\YtDlpUpdater.cs" />
+    <Compile Include="..\..\src\DownloadMaster\Services\Downloads\DenoInstaller.cs" Link="Linked\DenoInstaller.cs" />
+    <Compile Include="..\..\src\DownloadMaster\Services\Downloads\ProgramDownload.cs" Link="Linked\ProgramDownload.cs" />
     <Compile Include="..\..\src\DownloadMaster\Services\Downloads\WebFileMark.cs" Link="Linked\WebFileMark.cs" />
     <Compile Include="..\..\src\DownloadMaster\Services\Downloads\ExtractionBudget.cs" Link="Linked\ExtractionBudget.cs" />
     <Compile Include="..\..\src\DownloadMaster\Services\Downloads\SpeedLimiter.cs" Link="Linked\SpeedLimiter.cs" />

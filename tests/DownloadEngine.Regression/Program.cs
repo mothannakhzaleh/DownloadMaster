@@ -392,6 +392,36 @@ await Run("a silent server: reconnect, continue, and give up in the end", async 
     }
 });
 
+await Run("programs the app fetches for itself: tried again after the engine gave up", async () =>
+{
+    var (stall, pause) = (DownloadHttp.StallTimeout, ProgramDownload.Pause);
+    (DownloadHttp.StallTimeout, ProgramDownload.Pause) = (TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(50));
+    try
+    {
+        var data = MakeData(1 * MB, seed: 23);
+        server.Files["/tool.bin"] = data;
+        // The connection is dead for a while: requests get 1 KB and then nothing.
+        var dead = 0;
+        server.StallAfter = (path, _) => path == "/tool.bin" && Interlocked.Increment(ref dead) is > 1 and < 60 ? 1024 : null;
+        var item = NewItem(server.Url("/tool.bin"), connections: 4);
+        var seen = 0.0;
+        await ProgramDownload.RunAsync(item, part => seen = part, CancellationToken.None);
+        Check(dead >= 60 && seen == 1 && await ShaFile(item.OutputPath) == Sha(data), $"finished after the bad connection ({dead} requests, {seen})");
+
+        server.Files["/never.bin"] = data;
+        server.StallAfter = (path, _) => path == "/never.bin" && server.RequestsFor(path).Count() > 1 ? 0 : null;
+        var gaveUp = false;
+        try { await ProgramDownload.RunAsync(NewItem(server.Url("/never.bin"), connections: 1), null, CancellationToken.None); }
+        catch (DownloadStalledException) { gaveUp = true; }
+        Check(gaveUp, "gives up when nothing comes any more");
+    }
+    finally
+    {
+        server.StallAfter = (_, _) => null;
+        (DownloadHttp.StallTimeout, ProgramDownload.Pause) = (stall, pause);
+    }
+});
+
 await Run("a file that appears meanwhile is kept, and so is the download", async () =>
 {
     var data = MakeData(1 * MB, seed: 23);

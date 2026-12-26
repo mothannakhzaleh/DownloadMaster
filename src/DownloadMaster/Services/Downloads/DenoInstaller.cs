@@ -145,7 +145,7 @@ public sealed partial class DenoInstaller
             ConnectionCount = 16
         };
         Downloading?.Invoke(0);
-        await new HttpFileDownloadService().DownloadAsync(item, item.ConnectionCount, new PartProgress(), null, ct).ConfigureAwait(false);
+        await ProgramDownload.RunAsync(item, part => Downloading?.Invoke(part), ct).ConfigureAwait(false);
 
         var program = Path.Combine(ToolLocator.UpdatedToolsDir, $"{DownloadPrefix}{version}{ToolLocator.ExeSuffix}");
         try
@@ -177,11 +177,6 @@ public sealed partial class DenoInstaller
         ToolLocator.ConfigureBundled();
         foreach (var old in ToolLocator.UpdatedDenos().Skip(1))
             YtDlpUpdater.TryDelete(old);
-    }
-
-    private sealed class PartProgress : IProgress<DownloadProgressReport>
-    {
-        public void Report(DownloadProgressReport value) => Downloading?.Invoke(value.Percent / 100);
     }
 
     /// <summary>"deno 2.9.10 (stable, release, x86_64-pc-windows-msvc)"</summary>

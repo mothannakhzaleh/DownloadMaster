@@ -236,19 +236,13 @@ public sealed partial class YtDlpUpdater
             DesiredFileName = Path.GetFileName(path),
             ConnectionCount = 4
         };
-        await new HttpFileDownloadService()
-            .DownloadAsync(item, item.ConnectionCount, progress is null ? null : new PartProgress(progress), null, ct).ConfigureAwait(false);
+        await ProgramDownload.RunAsync(item, progress is null ? null : progress.Report, ct).ConfigureAwait(false);
         return item.OutputPath;
     }
 
     private const string DownloadPrefix = "download-";
 
     private static string StateId(string version) => "ytdlp" + version.Replace(".", string.Empty);
-
-    private sealed class PartProgress(IProgress<double> target) : IProgress<DownloadProgressReport>
-    {
-        public void Report(DownloadProgressReport value) => target.Report(value.Percent / 100);
-    }
 
     /// <summary>What "yt-dlp --version" prints. The first start unpacks the program and is scanned by the antivirus, so it may take a while.</summary>
     private static async Task<string?> ReadVersionAsync(string program, CancellationToken ct)

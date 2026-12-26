@@ -85,8 +85,7 @@ public sealed partial class AppUpdater
                 DesiredFileName = Path.GetFileName(path),
                 ConnectionCount = 16 // some providers slow GitHub down per connection
             };
-            await new HttpFileDownloadService()
-                .DownloadAsync(item, item.ConnectionCount, progress is null ? null : new PartProgress(progress), null, ct).ConfigureAwait(false);
+            await ProgramDownload.RunAsync(item, progress is null ? null : progress.Report, ct).ConfigureAwait(false);
 
             if (!await MatchesAsync(item.OutputPath, expected, ct).ConfigureAwait(false))
             {
@@ -183,9 +182,4 @@ public sealed partial class AppUpdater
     }
 
     private static string StateId(int build) => $"appupdate{build}";
-
-    private sealed class PartProgress(IProgress<double> target) : IProgress<DownloadProgressReport>
-    {
-        public void Report(DownloadProgressReport value) => target.Report(value.Percent / 100);
-    }
 }
