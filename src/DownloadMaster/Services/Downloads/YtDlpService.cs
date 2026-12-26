@@ -182,6 +182,9 @@ public sealed partial class YtDlpService
                 pattern = pattern[..^ending.Length];
         }
 
+        if (FileType(format) == "mp3")
+            pattern = pattern.Replace("_{quality}", string.Empty); // a picture size says nothing about sound
+
         const string titleMark = "\u0001";
         var name = FormatHelpers.ApplyTemplate(pattern.Replace("{title}", titleMark), string.Empty, quality, format);
         var safeTitle = FormatHelpers.SanitizeFileName(string.IsNullOrWhiteSpace(title) ? "download" : title);

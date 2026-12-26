@@ -1136,8 +1136,12 @@ public partial class MainWindow : Window
             ? info.RecommendedQuality
             : info.AvailableQualities.LastOrDefault() ?? info.RecommendedQuality;
 
+        // A file type chosen before "Fetch" stays when the video has it.
+        var chosen = FormatCombo.SelectedItem?.ToString();
         FormatCombo.ItemsSource = info.AvailableFormats.Count > 0 ? info.AvailableFormats : VideoFormatAnalyzer.DefaultFormats;
-        FormatCombo.SelectedItem = info.AvailableFormats.Contains(info.RecommendedFormat)
+        FormatCombo.SelectedItem = chosen is not null && info.AvailableFormats.Contains(chosen)
+            ? chosen
+            : info.AvailableFormats.Contains(info.RecommendedFormat)
             ? info.RecommendedFormat
             : info.AvailableFormats.FirstOrDefault() ?? _settings.Current.PreferredFormat;
     }
@@ -1187,17 +1191,20 @@ public partial class MainWindow : Window
         {
             DownloadButton.IsEnabled = false;
             var url = UrlBox.Text.Trim();
+            // What the user sees now is what they get; reading the video again must not change it.
+            var quality = QualityCombo.SelectedItem?.ToString() ?? _settings.Current.DefaultQuality;
+            var format = FormatCombo.SelectedItem?.ToString() ?? _settings.Current.PreferredFormat;
             var info = await _ytDlp.FetchInfoAsync(url, _settings.Current.PreferredFormat);
-            ApplyVideoOptions(info);
+            (quality, format) = VideoFormatAnalyzer.Resolve(info, quality, format);
 
             if (info.IsPlaylist && info.Entries.Count > 0)
             {
                 foreach (var entry in info.Entries.Where(x => !string.IsNullOrWhiteSpace(x.Url)))
-                    await AddDownloadAsync(entry.Url, entry.Title);
+                    await AddDownloadAsync(entry.Url, entry.Title, quality, format);
             }
             else
             {
-                await AddDownloadAsync(url, info.Title);
+                await AddDownloadAsync(url, info.Title, quality, format);
             }
 
             UrlBox.Text = string.Empty;
@@ -1213,14 +1220,13 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task AddDownloadAsync(string url, string title)
+    private async Task AddDownloadAsync(string url, string title, string quality, string format)
     {
-        var format = FormatCombo.SelectedItem?.ToString() ?? _settings.Current.PreferredFormat;
         var item = new DownloadItem
         {
             Url = url,
             Title = string.IsNullOrWhiteSpace(title) ? url : title,
-            Quality = QualityCombo.SelectedItem?.ToString() ?? _settings.Current.DefaultQuality,
+            Quality = quality,
             Format = format,
             SaveFolder = CategoryFolder(GetSaveFolder(), DownloadCategoryRouter.ClassifyMediaFormat(format))
         };

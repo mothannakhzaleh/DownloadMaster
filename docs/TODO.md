@@ -11,7 +11,8 @@ Done items are removed; see the git history and README for what already ships.
 ### Verify on real systems
 - **Status:** CI builds and tests pass on Windows, Linux and macOS; nobody has run the packages by hand yet.
 - Launch the macOS `.dmg` / `.app` (Apple Silicon and Intel) and the Linux `.deb` / `.tar.gz` on a desktop.
-- Install the Windows setup `.exe` (per-user), check the PATH option for `downloadmaster-cli`, uninstall.
+- Windows setup `.exe`: installing, all bundled tools, downloads and uninstalling were checked with nightly.22 (December
+  2026). Still open: the PATH option for `downloadmaster-cli`, and installing over an older version.
 - Load the extension in Chrome / Edge with **Load unpacked** and catch a real download and a video;
   with the app closed, download an HLS and a DASH video.
 - Open the remote-control page on a phone over Wi-Fi: scan the QR code, accept the certificate (Windows asks to allow

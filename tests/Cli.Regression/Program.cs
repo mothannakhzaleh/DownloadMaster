@@ -535,6 +535,28 @@ await Run("yt-dlp update: newest, checksum, broken program, old versions", async
     await updater.RunDailyAsync(() => true, null, stop.Token);
 });
 
+await Run("the chosen quality and file type are kept", () =>
+{
+    static VideoInfo Video(params int[] heights)
+    {
+        var info = new VideoInfo();
+        var formats = heights.Select(h => $$"""{"ext":"mp4","vcodec":"avc1","height":{{h}}}""").Append("""{"ext":"webm","vcodec":"none"}""");
+        using var json = System.Text.Json.JsonDocument.Parse($$"""{"formats":[{{string.Join(",", formats)}}]}""");
+        VideoFormatAnalyzer.PopulateFromJson(info, json.RootElement, "mp4");
+        return info;
+    }
+
+    var hd = Video(360, 720, 1080);
+    Check(VideoFormatAnalyzer.Resolve(hd, "360p", "mp3") == ("360p", "mp3"), "a lower quality and MP3");
+    Check(VideoFormatAnalyzer.Resolve(hd, "best", "mkv") == ("best", "mkv"), "best and MKV");
+    Check(VideoFormatAnalyzer.Resolve(hd, "2160p", "webm") == ("1080p", "webm"), "no more than the video has");
+    Check(hd.AvailableFormats.Contains("mkv") && hd.AvailableFormats.Contains("mp3"), "MKV and MP3 are always offered");
+    Check(VideoFormatAnalyzer.Resolve(new VideoInfo { IsPlaylist = true }, "480p", "mp3") == ("480p", "mp3"), "playlists too");
+    var photo = new VideoInfo { MaxHeight = 0, RecommendedQuality = "best", RecommendedFormat = "jpg", AvailableFormats = ["jpg"] };
+    Check(VideoFormatAnalyzer.Resolve(photo, "1080p", "mp4") == ("best", "jpg"), "photos");
+    return Task.CompletedTask;
+});
+
 await Run("yt-dlp for real: MP3 and MKV, odd titles, cookies through stdin", async () =>
 {
     // Uses the tools of a developer's checkout; CI has none.
@@ -571,7 +593,7 @@ await Run("yt-dlp for real: MP3 and MKV, odd titles, cookies through stdin", asy
                 RequestHeaders = new Dictionary<string, string> { ["Cookie"] = cookie }
             };
             await new YtDlpService().DownloadAsync(item, new AppSettings(), null);
-            Check(Path.GetFileName(item.OutputPath) == $"{title}_best.{format}", $"{format}: saved as '{item.OutputPath}'");
+            Check(Path.GetFileName(item.OutputPath) == (format == "mp3" ? $"{title}.mp3" : $"{title}_best.{format}"), $"{format}: saved as '{item.OutputPath}'");
             Check(Path.GetFileName(Path.GetDirectoryName(item.OutputPath)) == "100% real", "folder name");
             var head = new byte[4];
             using (var file = File.OpenRead(item.OutputPath))

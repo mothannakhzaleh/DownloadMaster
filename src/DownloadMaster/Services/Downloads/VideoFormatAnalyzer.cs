@@ -87,6 +87,8 @@ public static class VideoFormatAnalyzer
         if (videoFormats.Count == 0)
             videoFormats.Add("mp4");
 
+        if (!videoFormats.Contains("mkv"))
+            videoFormats.Add("mkv"); // takes any streams
         if (!videoFormats.Contains("mp3"))
             videoFormats.Add("mp3");
 
@@ -94,6 +96,21 @@ public static class VideoFormatAnalyzer
         info.RecommendedFormat = videoFormats.Contains(preferredFormat, StringComparer.OrdinalIgnoreCase)
             ? preferredFormat
             : videoFormats.Contains("mp4", StringComparer.OrdinalIgnoreCase) ? "mp4" : videoFormats[0];
+    }
+
+    /// <summary>
+    /// The user's choice for this video: kept as it is, except that a quality above the best one becomes the best
+    /// one (it ends up in the file name), and photos without video get their own type.
+    /// </summary>
+    public static (string Quality, string Format) Resolve(VideoInfo info, string quality, string format)
+    {
+        if (info.IsPlaylist)
+            return (quality, format);
+        if (info.MaxHeight <= 0)
+            return (info.RecommendedQuality, info.AvailableFormats.Contains(format, StringComparer.OrdinalIgnoreCase) ? format : info.RecommendedFormat);
+
+        var tooHigh = int.TryParse(quality.TrimEnd('p'), out var height) && height > info.MaxHeight;
+        return (tooHigh ? info.RecommendedQuality : quality, format);
     }
 
     public static void ApplyDefaults(VideoInfo info, string preferredFormat)
