@@ -284,6 +284,38 @@ runs:
         if (-not (Test-Path -LiteralPath "dist\$env:PKG_NAME-setup.exe")) { Write-Host '::error::installer not produced'; exit 1 }
         Get-ChildItem dist
 
+    # What the app's own updater does: run the setup over the running app and be started again.
+    - name: Test the update of a running app (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $setup = (Resolve-Path "dist\$env:PKG_NAME-setup.exe").Path
+        $exe = "$env:LOCALAPPDATA\Programs\DownloadMaster\DownloadMaster.exe"
+        $env:DOWNLOADMASTER_DATA_DIR = "$env:RUNNER_TEMP\update-test"
+        function Get-App { Get-Process DownloadMaster -ErrorAction SilentlyContinue | Where-Object Path -eq $exe }
+        function Invoke-Setup([string[]]$Arguments) {
+          $p = Start-Process $setup -ArgumentList $Arguments -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill($true); throw 'the setup did not end' }
+          if ($p.ExitCode -ne 0) { throw "the setup exited with $($p.ExitCode)" }
+        }
+
+        Invoke-Setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-'
+        if (Get-App) { throw 'a normal silent install must not start the app' }
+        Start-Process $exe
+        Start-Sleep 10
+        $old = Get-App
+        if (-not $old) { throw 'the installed app does not run' }
+
+        # The same arguments as AppUpdater.SetupArguments.
+        Invoke-Setup '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CLOSEAPPLICATIONS', '/relaunch=1'
+        Start-Sleep 10
+        $new = Get-App
+        if (@($new).Count -ne 1 -or $new.Id -eq $old.Id) { throw "expected one new app after the update (before: $($old.Id), after: $($new.Id))" }
+        Write-Host "Updated and started again: $($old.Id) -> $($new.Id)"
+
+        $new | Stop-Process -Force
+        Start-Process "$env:LOCALAPPDATA\Programs\DownloadMaster\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+
     - name: Package (Linux .tar.gz)
       if: runner.os == 'Linux'
       shell: bash

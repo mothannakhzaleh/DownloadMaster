@@ -95,10 +95,17 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; The app's own updater runs this setup with /SILENT /relaunch=1 and expects to be started again.
+Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: StartedByUpdater
 
 [Code]
 const
   UserEnvKey = 'Environment';
+
+function StartedByUpdater: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
 
 function SamePath(const A, B: string): Boolean;
 begin

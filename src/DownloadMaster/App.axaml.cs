@@ -60,6 +60,7 @@ public partial class App : Application
             StartBridge();
             ApplyRemoteAccess(_window.Settings);
             RefreshInstalledExtension();
+            _ = Task.Run(() => AppUpdater.RemoveInstalled());
             _ = Task.Run(() => new AppUpdateChecker().RunDailyAsync(
                 () => _window.Settings.Current.NotifyAboutUpdates,
                 release => Dispatcher.UIThread.Post(() => _window.ShowUpdateNotice(release)), _closing.Token));

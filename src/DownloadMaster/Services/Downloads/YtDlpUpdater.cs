@@ -297,7 +297,7 @@ public sealed partial class YtDlpUpdater
         }
     }
 
-    private static void TryDelete(string path)
+    internal static void TryDelete(string path)
     {
         // The antivirus may hold a file that was just written; one that is running stays until the next time.
         for (var attempt = 1; attempt <= 5; attempt++)

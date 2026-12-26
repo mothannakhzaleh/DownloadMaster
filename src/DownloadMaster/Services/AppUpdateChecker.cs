@@ -9,8 +9,8 @@ namespace DownloadMaster.Services;
 public sealed record AppRelease(string Version, int Build);
 
 /// <summary>
-/// Is a newer DownloadMaster out? Reads the small "version.json" of the latest release. It only tells: downloading
-/// and installing stay with the user. Releases are compared by the number of the run that built them, because the
+/// Is a newer DownloadMaster out? Reads the small "version.json" of the latest release. It only tells;
+/// <see cref="AppUpdater"/> installs when the user asks for it. Releases are compared by the number of the run that built them, because the
 /// version alone does not say whether 2.0.0-nightly.21 came before or after 2.0.0.
 /// </summary>
 public sealed partial class AppUpdateChecker
@@ -41,6 +41,8 @@ public sealed partial class AppUpdateChecker
     /// <summary>Where the user gets the new version. Fixed, never taken from what was downloaded.</summary>
     public string DownloadPage => _repository + "/releases/latest";
 
+    internal string LatestFiles => _repository + "/releases/latest/download";
+
     /// <summary>The latest release when it is newer than this program, else null. Throws when it cannot be read.</summary>
     public async Task<AppRelease?> CheckAsync(CancellationToken ct = default)
     {
@@ -50,13 +52,19 @@ public sealed partial class AppUpdateChecker
         string text;
         try
         {
-            text = await DownloadHttp.ReadTextAsync($"{_repository}/releases/latest/download/version.json", 4096, ct).ConfigureAwait(false);
+            text = await DownloadHttp.ReadTextAsync($"{LatestFiles}/version.json", 4096, ct).ConfigureAwait(false);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
             return null; // a release from before this file, or one that is just being replaced
         }
 
+        return ReadNewer(text);
+    }
+
+    /// <summary>What a version.json says, when that is newer than this program.</summary>
+    internal AppRelease? ReadNewer(string text)
+    {
         using var json = JsonDocument.Parse(text);
         return json.RootElement is { ValueKind: JsonValueKind.Object } root
             && root.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { } version && VersionRegex().IsMatch(version)

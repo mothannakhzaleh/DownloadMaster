@@ -189,6 +189,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        _appDownload?.Cancel();
         _store?.SaveAndStop();
         base.OnClosing(e);
     }
@@ -196,20 +197,39 @@ public partial class MainWindow : Window
     // ---- New version of DownloadMaster ----------------------------------------------------------
 
     private AppRelease? _newerRelease;
+    private AppSetup? _appSetup;
+    private CancellationTokenSource? _appDownload;
+    private double _appDownloaded;
 
-    public void ShowUpdateNotice(AppRelease release)
+    /// <param name="asked">The user looked for it, so it is shown even when notices are off or this one was dismissed.</param>
+    public void ShowUpdateNotice(AppRelease release, bool asked = false)
     {
+        if (_appDownload is not null)
+            return;
+
+        if (asked)
+            _updateAsked = true;
+        if (_appSetup?.Release.Build != release.Build)
+            _appSetup = null;
         _newerRelease = release;
         ApplyUpdateNotice();
     }
 
+    private bool _updateAsked;
+
     private void ApplyUpdateNotice()
     {
-        UpdateNotice.IsVisible = _newerRelease is { } release && _settings.Current.NotifyAboutUpdates
-            && release.Build > _settings.Current.DismissedUpdateBuild;
-        UpdateNoticeText.Text = string.Format(_loc.Get("UpdateAvailable"), LeftToRight(_newerRelease?.Version), LeftToRight(AppUpdateChecker.CurrentVersion));
-        UpdateDownloadButton.Content = _loc.Get("UpdateDownload");
-        UpdateDismissButton.Content = _loc.Get("UpdateNotNow");
+        UpdateNotice.IsVisible = _newerRelease is { } release && (_updateAsked || _appDownload is not null
+            || (_settings.Current.NotifyAboutUpdates && release.Build > _settings.Current.DismissedUpdateBuild));
+        var version = LeftToRight(_newerRelease?.Version);
+        UpdateNoticeText.Text = _appDownload is not null
+            ? string.Format(_loc.Get("UpdateDownloading"), version, LeftToRight($"{Math.Floor(_appDownloaded * 100):0}%"))
+            : _appSetup is not null
+                ? string.Format(_loc.Get("UpdateReady"), version)
+                : string.Format(_loc.Get("UpdateAvailable"), version, LeftToRight(AppUpdateChecker.CurrentVersion));
+        UpdateDownloadButton.Content = _loc.Get(_appSetup is not null ? "UpdateRestart" : AppUpdater.IsSupported ? "UpdateNow" : "UpdateDownload");
+        UpdateDownloadButton.IsVisible = _appDownload is null;
+        UpdateDismissButton.Content = _loc.Get(_appDownload is not null ? "UpdateStop" : "UpdateNotNow");
     }
 
     /// <summary>Keeps "2.0.0-nightly.21" in one piece inside right-to-left text.</summary>
@@ -220,16 +240,78 @@ public partial class MainWindow : Window
         var page = new AppUpdateChecker().DownloadPage;
         try
         {
-            PlatformShell.OpenUrl(page);
+            if (_appSetup is not null)
+                await InstallUpdateAsync(_appSetup);
+            else if (AppUpdater.IsSupported)
+                await DownloadUpdateAsync();
+            else
+                PlatformShell.OpenUrl(page);
         }
         catch (Exception ex)
         {
-            await Dialogs.ShowAsync(this, $"{ex.Message}\n{page}", _loc.Get("UpdateDownload"), DialogKind.Warning);
+            _appSetup = null;
+            ApplyUpdateNotice();
+            await Dialogs.ShowAsync(this, $"{ex.Message}\n\n{page}", _loc.Get("UpdateNow"), DialogKind.Warning);
         }
+    }
+
+    private async Task DownloadUpdateAsync()
+    {
+        using var stop = _appDownload = new CancellationTokenSource();
+        _appDownloaded = 0;
+        ApplyUpdateNotice();
+        try
+        {
+            var progress = new Progress<double>(part =>
+            {
+                if (_appDownload is null || Math.Floor(part * 100) == Math.Floor(_appDownloaded * 100))
+                    return;
+                _appDownloaded = part;
+                ApplyUpdateNotice();
+            });
+            _appSetup = await Task.Run(() => new AppUpdater().DownloadAsync(progress, stop.Token), stop.Token);
+            _newerRelease = _appSetup?.Release;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            // continues from there when asked again
+        }
+        finally
+        {
+            _appDownload = null;
+            ApplyUpdateNotice();
+        }
+    }
+
+    private async Task InstallUpdateAsync(AppSetup setup)
+    {
+        if (_items.Any(d => d.Status is DownloadStatus.Queued or DownloadStatus.Fetching or DownloadStatus.Downloading)
+            && !await Dialogs.ConfirmAsync(this, _loc.Get("UpdateDownloadsRunning"), _loc.Get("UpdateRestart")))
+            return;
+
+        UpdateDownloadButton.IsEnabled = false;
+        try
+        {
+            await Task.Run(() => AppUpdater.Install(setup));
+        }
+        finally
+        {
+            UpdateDownloadButton.IsEnabled = true;
+        }
+
+        if (Avalonia.Application.Current is App app)
+            app.ExitApplication();
     }
 
     private void UpdateDismissButton_Click(object? sender, RoutedEventArgs e)
     {
+        if (_appDownload is { } download)
+        {
+            download.Cancel();
+            return;
+        }
+
+        _updateAsked = false;
         if (_newerRelease is { } release)
         {
             _settings.Current.DismissedUpdateBuild = release.Build;
@@ -2316,7 +2398,10 @@ public partial class MainWindow : Window
 
     private async void AboutButton_Click(object? sender, RoutedEventArgs e)
     {
-        await new AboutWindow(_loc).ShowDialog(this);
+        var about = new AboutWindow(_loc);
+        await about.ShowDialog(this);
+        if (about.NewerRelease is { } release)
+            ShowUpdateNotice(release, asked: true);
     }
 
     private async void SettingsButton_Click(object? sender, RoutedEventArgs e)

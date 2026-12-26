@@ -13,9 +13,18 @@ public partial class AboutWindow : Window
     {
     }
 
+    private readonly LocalizationService _loc;
+
+    /// <summary>Found with "Check for updates"; the main window offers it after this one has closed.</summary>
+    public AppRelease? NewerRelease { get; private set; }
+
     public AboutWindow(LocalizationService loc)
     {
+        _loc = loc;
         InitializeComponent();
+
+        UpdateButton.Content = loc.Get("UpdateCheck");
+        UpdateButton.IsVisible = AppUpdateChecker.CurrentBuild > 0;
 
         Title = loc.Get("About");
         TitleText.Text = loc.Get("AppTitle");
@@ -31,6 +40,27 @@ public partial class AboutWindow : Window
     }
 
     private void CloseButton_Click(object? sender, RoutedEventArgs e) => Close();
+
+    private async void UpdateButton_Click(object? sender, RoutedEventArgs e)
+    {
+        UpdateButton.IsEnabled = false;
+        UpdateText.Text = "…";
+        try
+        {
+            NewerRelease = await Task.Run(() => new AppUpdateChecker().CheckAsync());
+            if (NewerRelease is not null)
+                Close();
+            UpdateText.Text = _loc.Get("UpdateNewest");
+        }
+        catch (Exception)
+        {
+            UpdateText.Text = _loc.Get("UpdateCheckFailed");
+        }
+        finally
+        {
+            UpdateButton.IsEnabled = true;
+        }
+    }
 
     private async void LogsButton_Click(object? sender, RoutedEventArgs e)
     {

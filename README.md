@@ -71,6 +71,7 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 ### Video (yt-dlp)
 - YouTube, X/Twitter and 1000+ sites · fetch preview with auto-detected quality and format
 - **MP4, MKV, WebM or MP3**: MP3 extracts the audio; WebM only where the site offers it (otherwise the site's own type is kept)
+- **Updates itself** (installed Windows version): a notice offers a new version; one click downloads it from GitHub, compares its checksum, and *Restart and install* replaces the old one. *About* → *Check for updates* looks at once. The portable version, macOS and Linux get the download page
 - **yt-dlp stays up to date by itself**: checked once a day against its official GitHub releases, verified by checksum, kept in the data folder; turn it off or update at once in Settings, or with `downloadmaster-cli update-yt-dlp`
 - Playlists · progress, speed and ETA · **Open folder** and **Play** when done
 

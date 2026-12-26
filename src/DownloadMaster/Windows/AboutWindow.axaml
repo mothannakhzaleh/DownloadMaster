@@ -13,6 +13,10 @@
             <StackPanel VerticalAlignment="Center">
                 <TextBlock x:Name="TitleText" Text="DownloadMaster" FontSize="24" FontWeight="Bold" />
                 <TextBlock x:Name="VersionText" Text="Version 1.0.0" FontSize="13" Classes="secondary" Margin="0,4,0,0" />
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="UpdateButton" Content="Check for updates" Classes="secondary small" Click="UpdateButton_Click" />
+                    <TextBlock x:Name="UpdateText" FontSize="13" Classes="secondary" VerticalAlignment="Center" Margin="10,0,0,0" />
+                </StackPanel>
             </StackPanel>
         </StackPanel>
 

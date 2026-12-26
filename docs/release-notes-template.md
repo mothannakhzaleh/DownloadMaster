@@ -10,6 +10,10 @@
 
 - Unexpected errors are written to a file on your computer (About → *Error reports*); nothing is sent
 
+#### Updates
+
+- The installed Windows version updates itself: *Update now* in the notice, or *About* → *Check for updates*
+
 #### Instagram
 
 - The Instagram tab needs no cookies with the extension in Chrome, Edge or Brave, also for single stories and highlights;

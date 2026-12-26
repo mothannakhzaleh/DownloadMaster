@@ -446,6 +446,72 @@ await Run("notice about a new app version", async () =>
     Check(new AppUpdateChecker().DownloadPage == "https://github.com/mothannakhzaleh/DownloadMaster/releases/latest", "download page");
 });
 
+await Run("app update: setup program is downloaded, checked, cleaned up", async () =>
+{
+    const string latest = "/up/releases/latest/download/";
+    const string asset = "DownloadMaster-nightly-win-x64-setup.exe";
+    var setup = MakeData(400_000, seed: 91);
+    var about = """{"version":"2.0.0-nightly.31","build":31}"""u8.ToArray();
+    void Publish(string? setupSum = null, string? aboutSum = null, string name = asset)
+    {
+        files.Files[latest + "version.json"] = about;
+        files.Files[latest + asset] = setup;
+        files.Files[latest + "SHA256SUMS.txt"] = Encoding.ASCII.GetBytes(
+            $"{new string('1', 64)}  DownloadMaster-nightly-win-x64.zip\n{setupSum ?? Sha(setup)}  {name}\n{aboutSum ?? Sha(about)}  version.json\n");
+    }
+
+    AppUpdater Updater(int build = 30) => new(new AppUpdateChecker(files.Url("/up"), build));
+    int Count() => Directory.Exists(AppUpdater.Folder) ? Directory.GetFiles(AppUpdater.Folder).Length : 0;
+    // Windows lists a deleted program until the antivirus lets go of it.
+    bool Has(int count) => SpinWait.SpinUntil(() => Count() == count, TimeSpan.FromSeconds(5));
+    async Task<string> Refused()
+    {
+        try { await Updater().DownloadAsync(); }
+        catch (InvalidDataException ex) { return ex.Message; }
+        return "accepted";
+    }
+
+    Check(!AppUpdater.IsSupported, "a build of one's own does not replace itself");
+    Publish();
+    Check(await Updater(31).DownloadAsync() is null && await Updater(40).DownloadAsync() is null && Has(0), "never the same or an older version");
+    Publish(setupSum: new string('a', 64));
+    Check((await Refused()).Contains("checksum") && Has(0), "a wrong checksum is refused, nothing stays");
+    Publish(aboutSum: new string('b', 64));
+    Check((await Refused()).Contains("being published") && Has(0), "files of two different builds are not mixed");
+    Publish(name: "../evil-win-x64-setup.exe");
+    var odd = await Refused();
+    Check(odd.Contains("no setup program") && Has(0), $"an odd file name is refused ({odd}, {Count()} files)");
+
+    Publish();
+    files.Throttle = (path, _) => path == latest + asset ? 3_000 : 0; // for each of the 16 connections
+    using (var closed = new CancellationTokenSource(1500))
+    {
+        var stopped = false;
+        try { await Updater().DownloadAsync(null, closed.Token); }
+        catch (OperationCanceledException) { stopped = true; }
+        Check(stopped && Has(1), $"stopped half-way ({Count()} files)");
+    }
+
+    files.Throttle = (_, _) => 0;
+    var before = files.Log.Count;
+    var seen = 0.0;
+    var ready = await Updater().DownloadAsync(new DirectProgress(p => seen = p));
+    Check(ready is { Release.Build: 31 } && seen == 1 && Sha(File.ReadAllBytes(ready.Path)) == Sha(setup) && Has(1), $"downloaded ({seen}, {Count()} files, {ready})");
+    Check(files.Log.Skip(before).Where(q => q.Path == latest + asset).All(q => q.RangeStart is > 0), "continues instead of starting over");
+    Check(!WebFileMark.IsSet(ready!.Path), "no web mark after the check");
+    var requests = files.RequestsFor(latest + asset).Count();
+    Check((await Updater().DownloadAsync())?.Path == ready.Path && files.RequestsFor(latest + asset).Count() == requests, "not downloaded again");
+
+    File.AppendAllText(ready.Path, "x");
+    var changed = false;
+    try { AppUpdater.Install(ready); } catch (InvalidDataException) { changed = true; }
+    Check(changed, "a setup program changed after the check is not started");
+    AppUpdater.RemoveInstalled(30);
+    Check(Has(1), "one that is still to be installed stays");
+    AppUpdater.RemoveInstalled(31);
+    Check(Has(0), "removed once installed");
+});
+
 await Run("yt-dlp update: newest, checksum, broken program, old versions", async () =>
 {
     const string version = "2026.12.12";
