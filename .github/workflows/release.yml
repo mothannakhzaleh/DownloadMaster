@@ -261,5 +261,6 @@ jobs:
     needs: [version, release]
     if: needs.version.outputs.nightly != 'true' && needs.version.outputs.prerelease != 'true'
     uses: ./.github/workflows/chrome-web-store.yml
-    secrets:
-      CWS_SERVICE_ACCOUNT: ${{ secrets.CWS_SERVICE_ACCOUNT }}
+    permissions:
+      contents: read
+      id-token: write

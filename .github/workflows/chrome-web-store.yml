@@ -1,14 +1,12 @@
 # Uploads the extension to the Chrome Web Store and sends it to review.
 # Runs after every tagged release (called by release.yml; not for nightlies or pre-releases), or by hand:
 # Actions -> Chrome Web Store -> Run workflow. The version is the one in the extension's manifest.json.
-# Does nothing until the secret and the two variables exist: see docs/chrome-web-store.md.
+# There is no key: Google trusts this workflow file of this repository (workload identity federation).
+# Does nothing until the variables exist: see docs/chrome-web-store.md.
 name: Chrome Web Store
 
 on:
   workflow_call:
-    secrets:
-      CWS_SERVICE_ACCOUNT:
-        required: false
   workflow_dispatch:
     inputs:
       upload_only:
@@ -18,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write # lets Google check which repository and workflow is asking
 
 concurrency:
   group: chrome-web-store
@@ -31,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      CWS_IDENTITY_PROVIDER: ${{ vars.CWS_IDENTITY_PROVIDER }}
+      CWS_SERVICE_ACCOUNT: ${{ vars.CWS_SERVICE_ACCOUNT }}
       CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
       CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
     steps:
@@ -39,10 +40,8 @@ jobs:
 
       - name: Is it set up?
         id: setup
-        env:
-          HAS_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT != '' }}
         run: |
-          if [ "$HAS_KEY" = "true" ] && [ -n "$CWS_PUBLISHER_ID" ] && [ -n "$CWS_EXTENSION_ID" ]; then
+          if [ -n "$CWS_IDENTITY_PROVIDER" ] && [ -n "$CWS_SERVICE_ACCOUNT" ] && [ -n "$CWS_PUBLISHER_ID" ] && [ -n "$CWS_EXTENSION_ID" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::Chrome Web Store upload skipped: it is not set up (docs/chrome-web-store.md)."
@@ -58,7 +57,6 @@ jobs:
       - name: Upload
         if: steps.setup.outputs.ready == 'true'
         env:
-          CWS_SERVICE_ACCOUNT: ${{ secrets.CWS_SERVICE_ACCOUNT }}
           UPLOAD_ONLY: ${{ inputs.upload_only }}
         run: |
           version="$(node -p "require('./out/extension/chrome/manifest.json').version")"

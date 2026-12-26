@@ -32,18 +32,28 @@ Run workflow**; that uploads only a draft unless you untick the box.
 Set it up once (it does nothing until then). The extension must already be in the store, with the listing and privacy
 tabs filled in, and your Google account needs 2-step verification.
 
+There is no key or password. GitHub gives each run a signed token that says which repository and workflow it is;
+Google is told to accept it from this one workflow only.
+
 1. In the [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the
-   **Chrome Web Store API**.
-2. **IAM & Admin → Service Accounts → Create service account**. It needs no roles. Open it, then **Keys → Add key →
-   JSON**; a file is downloaded.
-3. In the [Developer Dashboard](https://chrome.google.com/webstore/devconsole), **Account**, add the service account's
+   **Chrome Web Store API** and the **IAM Service Account Credentials API**.
+2. **IAM & Admin → Service Accounts**: create one, without roles and without a key.
+3. **IAM & Admin → Workload Identity Federation**: create a pool with an OpenID Connect provider:
+   - issuer `https://token.actions.githubusercontent.com`, default audience
+   - mapping `google.subject` = `assertion.sub` and `attribute.repository_id` = `assertion.repository_id`
+   - condition (the numbers are this repository and its owner; they stay when names change):
+     `assertion.repository_id == '1273523644' && assertion.repository_owner_id == '47788615' && assertion.job_workflow_ref.startsWith('mothannakhzaleh/DownloadMaster/.github/workflows/chrome-web-store.yml@refs/')`
+4. In the pool, **Grant access → service account impersonation**: the service account, for identities with
+   `repository_id` = `1273523644`.
+5. In the [Developer Dashboard](https://chrome.google.com/webstore/devconsole), **Account**, add the service account's
    email address (one per publisher).
-4. In the GitHub repository, **Settings → Secrets and variables → Actions**:
-   - secret `CWS_SERVICE_ACCOUNT`: the whole content of the JSON file
-   - variable `CWS_PUBLISHER_ID`: the id under **Publisher → Settings** in the Developer Dashboard
-   - variable `CWS_EXTENSION_ID`: the 32-letter id of the extension
-5. Delete the JSON file. Whoever has it can publish updates to your users: never commit it or send it to anyone.
-6. Try it with **Run workflow** (draft only).
+6. In the GitHub repository, **Settings → Secrets and variables → Actions → Variables** (none of these is secret):
+   `CWS_IDENTITY_PROVIDER` (`projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`),
+   `CWS_SERVICE_ACCOUNT` (its email address), `CWS_PUBLISHER_ID` (under **Publisher → Settings** in the dashboard) and
+   `CWS_EXTENSION_ID`.
+7. Try it with **Run workflow** (draft only).
+
+Whoever can push to `master` can publish to the store this way, so keep 2-step verification on for GitHub.
 
 When a new version adds permissions or changes what data is used, update the privacy tab in the dashboard before the
 release; the API cannot do that.

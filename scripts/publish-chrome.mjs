@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Uploads the built extension to the Chrome Web Store and sends it to review (Chrome Web Store API v2).
 //   node scripts/publish-chrome.mjs <package.zip> <version> [--upload-only]
-// Environment: CWS_SERVICE_ACCOUNT (JSON key of a Google service account), CWS_PUBLISHER_ID, CWS_EXTENSION_ID.
+// Runs in GitHub Actions; there is no key. Environment (nothing secret): CWS_IDENTITY_PROVIDER
+// (projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>), CWS_SERVICE_ACCOUNT (its
+// email address), CWS_PUBLISHER_ID, CWS_EXTENSION_ID.
 // Set up once as described in docs/chrome-web-store.md. No dependencies.
-import { createSign } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,29 +27,51 @@ async function call(fetcher, what, url, options) {
   return json || {};
 }
 
-async function accessToken(fetcher, account, now) {
-  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  const seconds = Math.floor(now / 1000);
-  const audience = 'https://oauth2.googleapis.com/token';
-  const unsigned = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iss: account.client_email, scope: SCOPE, aud: audience, iat: seconds, exp: seconds + 600 })}`;
-  const signature = createSign('RSA-SHA256').update(unsigned).sign(account.private_key, 'base64url');
-  const { access_token: token } = await call(fetcher, 'Google sign-in', audience, {
+/**
+ * Signs in without a key: GitHub vouches for this run with a token, Google trusts it for this repository's store
+ * workflow only (workload identity federation), and gives a pass for the service account that ends after minutes.
+ */
+async function accessToken(fetcher, { provider, serviceAccount, requestUrl, requestToken }) {
+  const url = new URL(requestUrl);
+  url.searchParams.set('audience', `https://iam.googleapis.com/${provider}`);
+  const { value: identity } = await call(fetcher, "GitHub's identity token", url.href, { headers: { Authorization: `Bearer ${requestToken}` } });
+  if (!identity) throw new Error('GitHub gave no identity token.');
+
+  const { access_token: federated } = await call(fetcher, 'Google sign-in', 'https://sts.googleapis.com/v1/token', {
     method: 'POST',
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${signature}` })
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      grantType: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      audience: `//iam.googleapis.com/${provider}`,
+      scope: 'https://www.googleapis.com/auth/cloud-platform',
+      requestedTokenType: 'urn:ietf:params:oauth:token-type:access_token',
+      subjectTokenType: 'urn:ietf:params:oauth:token-type:jwt',
+      subjectToken: identity
+    })
   });
-  if (!token) throw new Error('Google sign-in gave no access token.');
+  if (!federated) throw new Error('Google sign-in gave no access token.');
+
+  const { accessToken: token } = await call(fetcher, 'Acting as the service account',
+    `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${serviceAccount}:generateAccessToken`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${federated}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope: [SCOPE], lifetime: '900s' })
+    });
+  if (!token) throw new Error('Google gave no access token for the service account.');
   return token;
 }
 
 const versionOf = (revision) => (revision?.distributionChannels || []).map((c) => c.crxVersion).sort(compareVersions).pop() || '';
 
 /** Returns a sentence about what happened. Throws when something needs attention. */
-export async function publish({ zip, version, account, publisherId, extensionId, uploadOnly = false, fetcher = fetch, now = Date.now, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  if (!account?.client_email || !account?.private_key) throw new Error('CWS_SERVICE_ACCOUNT is not the JSON key of a service account.');
+export async function publish({ zip, version, signIn, publisherId, extensionId, uploadOnly = false, fetcher = fetch, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  if (!/^projects\/\d+\/locations\/global\/workloadIdentityPools\/[a-z0-9-]+\/providers\/[a-z0-9-]+$/.test(signIn?.provider)) throw new Error('CWS_IDENTITY_PROVIDER is not the name of a workload identity provider.');
+  if (!/^[a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$/.test(signIn.serviceAccount)) throw new Error('CWS_SERVICE_ACCOUNT is not the email address of a service account.');
+  if (!signIn.requestUrl || !signIn.requestToken) throw new Error('GitHub offers no identity token here: the job needs "id-token: write".');
   if (!/^[a-p]{32}$/.test(extensionId)) throw new Error('CWS_EXTENSION_ID must be the 32-letter id of the extension.');
   if (!/^[\w-]+$/.test(publisherId)) throw new Error('CWS_PUBLISHER_ID is not valid.');
 
-  const headers = { Authorization: `Bearer ${await accessToken(fetcher, account, now())}` };
+  const headers = { Authorization: `Bearer ${await accessToken(fetcher, signIn)}` };
   const item = `publishers/${publisherId}/items/${extensionId}`;
   const status = () => call(fetcher, 'Reading the store status', `${API}/v2/${item}:fetchStatus`, { headers });
 
@@ -89,16 +112,15 @@ export async function publish({ zip, version, account, publisherId, extensionId,
 
 async function main([file, version, option]) {
   if (!file || !version || (option && option !== '--upload-only')) throw new Error('Usage: publish-chrome.mjs <package.zip> <version> [--upload-only]');
-  let account;
-  try {
-    account = JSON.parse(process.env.CWS_SERVICE_ACCOUNT || '');
-  } catch {
-    throw new Error('CWS_SERVICE_ACCOUNT is not valid JSON.'); // never print it
-  }
   const message = await publish({
     zip: readFileSync(file),
     version,
-    account,
+    signIn: {
+      provider: process.env.CWS_IDENTITY_PROVIDER || '',
+      serviceAccount: process.env.CWS_SERVICE_ACCOUNT || '',
+      requestUrl: process.env.ACTIONS_ID_TOKEN_REQUEST_URL,
+      requestToken: process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN
+    },
     publisherId: process.env.CWS_PUBLISHER_ID || '',
     extensionId: process.env.CWS_EXTENSION_ID || '',
     uploadOnly: !!option
