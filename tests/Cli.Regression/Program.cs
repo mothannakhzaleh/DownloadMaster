@@ -533,6 +533,78 @@ await Run("app update: setup program is downloaded, checked, cleaned up", async 
     Check(Has(0), "both kinds are removed");
 });
 
+await Run("Deno for YouTube: downloaded, checked, old one replaced", async () =>
+{
+    foreach (var link in new[] { "https://www.youtube.com/watch?v=x", "https://youtu.be/x", "https://music.youtube.com/watch?v=x", "https://www.youtube-nocookie.com/embed/x" })
+        Check(DenoInstaller.IsYouTube(link), link);
+    foreach (var link in new[] { "https://youtube.com.evil.test/x", "https://vimeo.com/1", "https://notyoutube.com/x", "youtube", null })
+        Check(!DenoInstaller.IsYouTube(link), $"not YouTube: {link}");
+
+    if (DenoInstaller.AssetName is not { } asset)
+        return;
+    byte[] Zip(string name)
+    {
+        using var stream = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        using (var entry = zip.CreateEntry(name).Open())
+            entry.Write(MakeData(200_000, seed: 93));
+        return stream.ToArray();
+    }
+
+    var good = Zip("deno" + ToolLocator.ExeSuffix);
+    void Publish(string v, byte[] content, string? checksum = null)
+    {
+        files.Redirects["/deno/releases/latest"] = $"/deno/releases/tag/v{v}";
+        files.Files[$"/deno/releases/tag/v{v}"] = "page"u8.ToArray();
+        files.Files[$"/deno/releases/download/v{v}/{asset}"] = content;
+        files.Files[$"/deno/releases/download/v{v}/{asset}.sha256sum"] = Encoding.ASCII.GetBytes($"\r\nAlgorithm : SHA256\r\nHash      : {(checksum ?? Sha(content)).ToUpperInvariant()}\r\n");
+    }
+
+    string? reports = "2.9.10";
+    var deno = new DenoInstaller(files.Url("/deno"), (_, _) => Task.FromResult(reports));
+    bool Only(params string[] versions) => SpinWait.SpinUntil(() => (Directory.Exists(ToolLocator.UpdatedToolsDir) ? Directory.GetFiles(ToolLocator.UpdatedToolsDir, "deno*") : [])
+        .Order().SequenceEqual(versions.Select(ToolLocator.UpdatedDenoPath).Order()), TimeSpan.FromSeconds(5));
+    async Task<string> Refused()
+    {
+        try { await deno.InstallAsync(); }
+        catch (InvalidDataException ex) { return ex.Message; }
+        return "accepted";
+    }
+
+    Publish("2.9.10", good, checksum: new string('a', 64));
+    Check((await Refused()).Contains("checksum") && Only(), "a wrong checksum is refused, nothing stays");
+    Publish("2.9.10", Zip("../deno.exe"));
+    Check((await Refused()).Contains("no program") && Only(), "an archive with something else is refused");
+    Publish("2.9.10", good);
+    reports = null;
+    Check((await Refused()).Contains("does not work") && Only(), "a program that does not start is refused");
+    reports = "2.9.10";
+    Publish("..%2Fevil", good);
+    Check((await Refused()).Contains("newest") && Only(), "an odd version name is refused");
+
+    Publish("2.9.10", good);
+    var seen = 0.0;
+    void Note(double part) => seen = part;
+    DenoInstaller.Downloading += Note;
+    await deno.InstallAsync();
+    DenoInstaller.Downloading -= Note;
+    Check(Only("2.9.10") && seen == 1 && ToolLocator.OwnDeno == ToolLocator.UpdatedDenoPath("2.9.10"), $"installed ({seen}, {ToolLocator.OwnDeno})");
+    var requests = files.RequestsFor($"/deno/releases/download/v2.9.10/{asset}").Count();
+    await deno.InstallAsync();
+    await deno.RefreshAsync();
+    Check(files.RequestsFor($"/deno/releases/download/v2.9.10/{asset}").Count() == requests, "not downloaded again");
+
+    Publish("2.10.0", good);
+    reports = "2.10.0";
+    await deno.RefreshAsync();
+    Check(Only("2.9.10"), "a fresh one is left alone");
+    File.SetLastWriteTimeUtc(ToolLocator.UpdatedDenoPath("2.9.10"), DateTime.UtcNow.AddDays(-61));
+    await deno.RefreshAsync();
+    Check(Only("2.10.0"), "an old one is replaced");
+    File.Delete(ToolLocator.UpdatedDenoPath("2.10.0"));
+    ToolLocator.ConfigureBundled();
+});
+
 await Run("yt-dlp update: newest, checksum, broken program, old versions", async () =>
 {
     const string version = "2026.12.12";

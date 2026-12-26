@@ -13,8 +13,8 @@
 #### Updates
 
 - The installed Windows version updates itself: *Update now* in the notice, or *About* → *Check for updates*. Most
-  updates are small, because the tools (yt-dlp, FFmpeg, Deno) stay
-- The Windows packages are smaller: FFmpeg and FFprobe share their files
+  updates are small, because the tools (yt-dlp, FFmpeg) stay
+- The Windows packages are much smaller: FFmpeg and FFprobe share their files, and so do the app and the command-line tool
 
 #### Instagram
 
@@ -26,7 +26,7 @@
 
 - yt-dlp updates itself once a day, so video sites keep working; Settings → *Video sites (yt-dlp)* or
   `downloadmaster-cli update-yt-dlp` does it at once
-- Deno is included: yt-dlp needs it for YouTube
+- Deno, which yt-dlp needs for YouTube, is included (on Windows it is downloaded for the first YouTube link)
 
 #### Fixes and security
 

@@ -45,10 +45,41 @@ public static class ToolLocator
         && !string.Equals(Path.GetDirectoryName(_ytDlpPath), Path.GetFullPath(BundledToolsDir), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The JavaScript program yt-dlp needs for YouTube, as the value of --js-runtimes: the bundled Deno, else an
+    /// The JavaScript program yt-dlp needs for YouTube, as the value of --js-runtimes: the downloaded or bundled Deno, else an
     /// installed Deno or Node. Null when there is none, or when yt-dlp may be too old to know the option.
     /// </summary>
     public static string? JsRuntime => YtDlpUpdater.CompareVersions(_ytDlpVersion, "2025.11.12") >= 0 ? _jsRuntime : null;
+
+    /// <summary>yt-dlp would use a JavaScript program for YouTube, but there is none (see <see cref="DenoInstaller"/>).</summary>
+    public static bool LacksJsRuntime => _jsRuntime is null && YtDlpUpdater.CompareVersions(_ytDlpVersion, "2025.11.12") >= 0;
+
+    public static string UpdatedDenoPath(string version) => Path.Combine(UpdatedToolsDir, "deno-" + version + ExeSuffix);
+
+    /// <summary>The Deno in use when DownloadMaster downloaded it, or its Windows setup once brought it.</summary>
+    public static string? OwnDeno =>
+        UpdatedDenos() is [var updated, ..] ? updated
+        : OperatingSystem.IsWindows() && Path.Combine(BundledToolsDir, "deno.exe") is var old && File.Exists(old) ? old
+        : null;
+
+    /// <summary>Downloaded versions, newest first.</summary>
+    public static IReadOnlyList<string> UpdatedDenos()
+    {
+        try
+        {
+            return Directory.Exists(UpdatedToolsDir)
+                ? Directory.GetFiles(UpdatedToolsDir, "deno-*")
+                    .Select(path => (Path: path, Name: Path.GetFileName(path)["deno-".Length..]))
+                    .Where(x => x.Name.EndsWith(ExeSuffix, StringComparison.OrdinalIgnoreCase) && DenoInstaller.IsVersion(x.Name[..^ExeSuffix.Length]))
+                    .OrderByDescending(x => Version.Parse(x.Name[..^ExeSuffix.Length]))
+                    .Select(x => x.Path)
+                    .ToList()
+                : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
 
     public static bool HasFfmpeg => _ffmpegFolder is not null;
     public static bool HasYtDlp => _ytDlpPath is not null;
@@ -121,6 +152,9 @@ public static class ToolLocator
 
     private static string? ResolveJsRuntime()
     {
+        if (UpdatedDenos() is [var updated, ..])
+            return "deno:" + updated;
+
         var bundled = Path.Combine(BundledToolsDir, "deno" + ExeSuffix);
         if (File.Exists(bundled))
         {

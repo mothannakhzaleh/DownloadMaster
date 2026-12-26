@@ -13,7 +13,7 @@ public sealed record AppSetup(AppRelease Release, string Path, string Sha256);
 /// <summary>
 /// Installs a new DownloadMaster over this one: downloads the setup program of the latest release, compares it with
 /// the checksum published there, and starts it when the user says so. Only for the installed Windows version; a
-/// portable copy and the other systems get the download page. When the tools (yt-dlp, FFmpeg, Deno) here are still
+/// portable copy and the other systems get the download page. When the tools (yt-dlp, FFmpeg) here are still
 /// good enough for the new version, it takes the small "update" file, which leaves them out. An interrupted download continues later.
 /// </summary>
 public sealed partial class AppUpdater
@@ -137,7 +137,7 @@ public sealed partial class AppUpdater
     {
         try
         {
-            string[] programs = [ToolLocator.BundledYtDlpPath, Path.Combine(ToolLocator.BundledToolsDir, "deno" + ToolLocator.ExeSuffix),
+            string[] programs = [ToolLocator.BundledYtDlpPath,
                 Path.Combine(ToolLocator.BundledFfmpegDir, "ffmpeg" + ToolLocator.ExeSuffix), Path.Combine(ToolLocator.BundledFfmpegDir, "ffprobe" + ToolLocator.ExeSuffix)];
             return programs.All(File.Exists) && int.TryParse(File.ReadAllText(Path.Combine(ToolLocator.BundledToolsDir, "toolset.txt")).Trim(), out var number) ? number : 0;
         }

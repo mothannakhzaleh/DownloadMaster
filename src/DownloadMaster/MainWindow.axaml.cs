@@ -78,6 +78,13 @@ public partial class MainWindow : Window
                 UpdateInstagramLoginWay();
         };
         _instagramTimer.Start();
+        DenoInstaller.Downloading += part => Dispatcher.UIThread.Post(() =>
+        {
+            if (FetchButton.IsEnabled && DownloadButton.IsEnabled)
+                return; // for a download in the list, not for the link here
+            PreviewText.IsVisible = true;
+            PreviewText.Text = part < 1 ? string.Format(_loc.Get("GettingDeno"), LeftToRight($"{Math.Floor(part * 100):0}%")) : _loc.Get("Fetching");
+        });
         _clipboardTimer.Tick += ClipboardTimer_Tick;
         Closed += (_, _) =>
         {

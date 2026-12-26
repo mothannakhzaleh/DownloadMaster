@@ -124,7 +124,7 @@ src/DownloadMaster/
   `AppUpdateChecker` compares the two once a day. Builds made by hand have number 0 and never ask.
   `AppUpdater` downloads the setup program into `updates/` in the data folder, checks it against `SHA256SUMS.txt` (which
   also lists `version.json`, so both are from one build) and runs it with `/SILENT /relaunch=1`.
-  With the same tool set it takes the small `-update.exe` (no yt-dlp, FFmpeg, Deno). Raise `packaging/toolset.txt` when the
+  With the same tool set it takes the small `-update.exe` (no yt-dlp, FFmpeg). Raise `packaging/toolset.txt` when the
   app needs newer tools, or now and then for their security fixes: everybody then gets the full setup once.
 - **Unexpected errors**: `CrashLog` writes them to `logs/` (newest 10, addresses shortened); an error in a window is
   shown and the app goes on, unless they keep coming.
@@ -156,7 +156,7 @@ variable still wins over the marker. Only the data folder moves; the default dow
 | Program | Role |
 |---------|------|
 | `tools/yt-dlp(.exe)`, `yt-dlp.version` | Video metadata and downloads, browser cookie export; `YtDlpUpdater` puts newer versions into the data folder |
-| `tools/deno(.exe)` | Runs YouTube's player code for yt-dlp (`--js-runtimes`), without file or network access |
+| `tools/deno(.exe)` | Runs YouTube's player code for yt-dlp (`--js-runtimes`), without file or network access. Not in the Windows packages: `DenoInstaller` downloads it into the data folder for the first YouTube link and renews it every two months |
 | `tools/ffmpeg/ffmpeg(.exe)`, `ffprobe(.exe)` | Merging, Convert tabs, probing |
 | `say` / `espeak-ng` / `spd-say` | Speech tab on macOS / Linux |
 

@@ -92,6 +92,8 @@ Name: "addtopath"; Description: "Add the command-line tool (downloadmaster-cli) 
 [InstallDelete]
 ; An installed copy must never run in portable mode.
 Type: files; Name: "{app}\DownloadMaster.portable"
+; .NET and libraries of the version before, which this one may not have.
+Type: files; Name: "{app}\*.dll"
 #ifndef WithoutTools
 ; Their names change with the FFmpeg version.
 Type: files; Name: "{app}\tools\ffmpeg\*.dll"

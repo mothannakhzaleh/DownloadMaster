@@ -164,6 +164,15 @@ public sealed partial class YtDlpUpdater
                             // Does not work here: downloading it again every hour would not help
                         }
 
+                        try
+                        {
+                            await new DenoInstaller().RefreshAsync(ct).ConfigureAwait(false);
+                        }
+                        catch (Exception) when (!ct.IsCancellationRequested)
+                        {
+                            // the one that is there stays
+                        }
+
                         Directory.CreateDirectory(ToolLocator.UpdatedToolsDir);
                         await File.WriteAllTextAsync(mark, string.Empty, ct).ConfigureAwait(false);
                     }
@@ -183,7 +192,7 @@ public sealed partial class YtDlpUpdater
     }
 
     /// <summary>The app and the command-line server share the folder; only one of them may update at a time.</summary>
-    private static FileStream LockFolder()
+    internal static FileStream LockFolder()
     {
         try
         {
@@ -191,7 +200,7 @@ public sealed partial class YtDlpUpdater
         }
         catch (IOException ex)
         {
-            throw new IOException("Another DownloadMaster program is updating yt-dlp right now.", ex);
+            throw new IOException("Another DownloadMaster program is updating yt-dlp or Deno right now.", ex);
         }
     }
 
@@ -257,7 +266,7 @@ public sealed partial class YtDlpUpdater
     }
 
     /// <summary>The antivirus may still hold a program that has just run.</summary>
-    private static async Task MoveAsync(string from, string to, CancellationToken ct)
+    internal static async Task MoveAsync(string from, string to, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {

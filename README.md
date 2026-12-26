@@ -103,7 +103,7 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 - **Closes to the tray / menu bar** instead of quitting: open, add URL from clipboard, browser interception on/off, install extension, speed limit, pause/resume all, exit; the first time, a short notice says it is still running there
 - **Single instance** — launching again (or with a URL) hands over to the running app
 - Local bridge for the extension on `127.0.0.1:45780` (loopback only, extension origins only; you confirm every caught download)
-- **Standalone** release: one executable with the .NET runtime inside, plus `tools/` (yt-dlp + Deno + FFmpeg) and `browser-extension/`
+- **Standalone** release: .NET is included (one executable on macOS and Linux, a folder on Windows), plus `tools/` (yt-dlp + FFmpeg, and Deno on macOS and Linux) and `browser-extension/`. On Windows, Deno is downloaded once when a YouTube link is first used
 
 ---
 

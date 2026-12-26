@@ -212,7 +212,7 @@ jobs:
               echo "| Browser extension, Chrome / Edge | \`DownloadMaster-nightly-browser-extension.zip\` (also bundled with the app) |"
               echo "| Browser extension, Firefox | \`DownloadMaster-nightly-browser-extension-firefox.zip\` |"
               echo
-              echo "Standalone: each package includes yt-dlp, FFmpeg and the browser extension. Checksums: \`SHA256SUMS.txt\`."
+              echo "Standalone: each package includes .NET, yt-dlp, FFmpeg and the browser extension. Checksums: \`SHA256SUMS.txt\`."
             } > "$notes"
           elif [ -f docs/release-notes-template.md ]; then
             date_str="$(date -u '+%B %-d, %Y')"

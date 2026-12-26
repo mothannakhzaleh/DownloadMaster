@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace DownloadMaster.Services;
 
-/// <param name="Tools">Number of the tool set (yt-dlp, FFmpeg, Deno) it needs, see packaging/toolset.txt; 0: not stated.</param>
+/// <param name="Tools">Number of the tool set (yt-dlp, FFmpeg) it needs, see packaging/toolset.txt; 0: not stated.</param>
 public sealed record AppRelease(string Version, int Build, int Tools = 0);
 
 /// <summary>

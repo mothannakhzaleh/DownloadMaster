@@ -28,6 +28,7 @@ public sealed partial class YtDlpService
         IReadOnlyDictionary<string, string>? requestHeaders = null)
     {
         EnsureYtDlp();
+        await new DenoInstaller().EnsureForAsync(url, ct);
         var args = BuildBaseArgs(noPlaylist, cookieFile ?? CookieFileOf(instagram), url);
         if (playlistItemIndex is int index)
             args.AddRange(["--playlist-items", index.ToString(CultureInfo.InvariantCulture)]);
@@ -76,6 +77,7 @@ public sealed partial class YtDlpService
         int? speedLimitKbps = null)
     {
         EnsureYtDlp();
+        await new DenoInstaller().EnsureForAsync(item.Url, ct);
         Directory.CreateDirectory(item.SaveFolder);
 
         if (!ToolLocator.HasFfmpeg && !item.IsInstagram && FileType(item.Format) == "mp3")
