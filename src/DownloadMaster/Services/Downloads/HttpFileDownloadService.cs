@@ -25,11 +25,6 @@ public sealed class HttpFileDownloadService
     private const int ProgressIntervalMs = 350;
     private const int StateFlushIntervalMs = 1000;
 
-    private static readonly HttpClient Http = CreateClient(useCookies: true);
-
-    // Used when the browser supplies its own Cookie header, which a cookie-jar handler would override.
-    private static readonly HttpClient HttpBrowserCookies = CreateClient(useCookies: false);
-
     // Browser headers for the download running on this async flow (flows into the segment tasks).
     private static readonly AsyncLocal<IReadOnlyDictionary<string, string>?> BrowserHeaders = new();
     private readonly DirectDownloadLinkResolver _resolver = new();
@@ -39,11 +34,8 @@ public sealed class HttpFileDownloadService
         DirectDownloadLinkResolver.EnsureSupported(url);
         var resolved = await _resolver.ResolveAsync(url, ct);
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, resolved.DownloadUrl);
-        if (!resolved.ForceSingleConnection)
-            request.Headers.Range = new RangeHeaderValue(0, 0);
-
-        using var response = await SendAsync(request, ct);
+        var range = resolved.ForceSingleConnection ? null : new RangeHeaderValue(0, 0);
+        using var response = await SendAsync(resolved.DownloadUrl, range, ct);
 
         if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent))
             response.EnsureSuccessStatusCode();
@@ -162,6 +154,18 @@ public sealed class HttpFileDownloadService
                 state.ETag = null;
             }
 
+            if (IsAlreadyFinished(state))
+            {
+                // Stopped between renaming the finished file and forgetting its state.
+                WebFileMark.Set(state.OutputPath);
+                item.Title = Path.GetFileName(state.OutputPath);
+                item.OutputPath = state.OutputPath;
+                item.PartFilePath = string.Empty;
+                FileDownloadStateStore.Delete(state.Id);
+                item.AppendDiagnostic("Already complete");
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(state.DownloadUrl))
             {
                 var resolved = await _resolver.ResolveAsync(state.Url, ct);
@@ -192,6 +196,13 @@ public sealed class HttpFileDownloadService
             EtaText = string.Empty
         });
     }
+
+    private static bool IsAlreadyFinished(FileDownloadState state) =>
+        state.TotalBytes > 0
+        && state.Segments.All(IsSegmentComplete)
+        && !File.Exists(state.PartPath)
+        && File.Exists(state.OutputPath)
+        && new FileInfo(state.OutputPath).Length == state.TotalBytes;
 
     /// <summary>Makes saved offsets safe to continue from: a missing/short .part invalidates them.</summary>
     private static void PrepareResume(FileDownloadState state, DownloadItem item)
@@ -429,17 +440,24 @@ public sealed class HttpFileDownloadService
                     await _waitIfPausedAsync();
 
                 var downloadUrl = string.IsNullOrWhiteSpace(_state.DownloadUrl) ? _state.Url : _state.DownloadUrl;
-                using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
-                if (_state.SupportsRanges)
-                    request.Headers.Range = end == long.MaxValue ? new RangeHeaderValue(start, null) : new RangeHeaderValue(start, end);
-
-                using var response = await SendAsync(request, ct);
+                var range = _state.SupportsRanges
+                    ? new RangeHeaderValue(start, end == long.MaxValue ? null : end)
+                    : null;
+                using var response = await SendAsync(downloadUrl, range, ct);
                 ValidateSegmentResponse(response, start);
 
                 var before = segment.State.Downloaded;
+                var stalled = false;
                 await using (var network = await response.Content.ReadAsStreamAsync(ct))
                 {
-                    await CopyRangeAsync(segment, network, buffer, ct);
+                    try
+                    {
+                        await CopyRangeAsync(segment, network, buffer, ct);
+                    }
+                    catch (DownloadStalledException)
+                    {
+                        stalled = true; // only this connection: ask again for the rest of its range
+                    }
                 }
 
                 lock (_lock)
@@ -447,7 +465,7 @@ public sealed class HttpFileDownloadService
                     if (IsSegmentComplete(segment.State))
                         return;
 
-                    if (segment.State.End == long.MaxValue)
+                    if (segment.State.End == long.MaxValue && !stalled)
                     {
                         // Unknown size: the server closing the stream is the end of the file.
                         var length = segment.State.Start + segment.State.Downloaded;
@@ -459,23 +477,27 @@ public sealed class HttpFileDownloadService
                     }
 
                     // The connection ended early: ask again for the rest of the range.
-                    noProgressAttempts = segment.State.Downloaded > before ? 0 : noProgressAttempts + 1;
+                    // Without ranges every attempt starts over, so whatever arrived is no progress.
+                    noProgressAttempts = _state.SupportsRanges && segment.State.Downloaded > before ? 0 : noProgressAttempts + 1;
                 }
 
+                if (stalled)
+                    _item.AppendDiagnostic($"No data for {DownloadHttp.StallTimeout.TotalSeconds:0} s at byte {start}: reconnecting");
                 if (noProgressAttempts >= 3)
-                    throw new IOException("The server keeps closing the connection without sending data.");
+                    throw stalled ? new DownloadStalledException() : new IOException("The server keeps closing the connection without sending data.");
             }
         }
 
         private async Task CopyRangeAsync(SegmentRuntime segment, Stream network, byte[] buffer, CancellationToken ct)
         {
+            using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
             while (true)
             {
                 var queueLimiter = _queueLimiter?.Invoke();
                 var chunk = Math.Min(SpeedLimiter.Global.GetChunkSize(buffer.Length), _item.Limiter.GetChunkSize(buffer.Length));
                 if (queueLimiter is not null)
                     chunk = Math.Min(chunk, queueLimiter.GetChunkSize(buffer.Length));
-                var read = await network.ReadAsync(buffer.AsMemory(0, chunk), ct);
+                var read = await DownloadHttp.ReadAsync(network, buffer.AsMemory(0, chunk), stall, ct);
                 if (read <= 0)
                     return;
 
@@ -697,25 +719,31 @@ public sealed class HttpFileDownloadService
 
     private static void FinalizeDownload(FileDownloadState state, DownloadItem item)
     {
-        if (state.TotalBytes <= 0)
-        {
-            if (File.Exists(state.OutputPath))
-                File.Delete(state.OutputPath);
-            File.Move(state.PartPath, state.OutputPath);
-        }
-        else if (!File.Exists(state.OutputPath))
-        {
-            File.Move(state.PartPath, state.OutputPath);
-        }
-        else
-        {
-            File.Delete(state.PartPath);
-        }
-
+        // A file with this name may have appeared since the start.
+        state.OutputPath = MoveToFreeName(state.PartPath, state.OutputPath);
+        WebFileMark.Set(state.OutputPath);
+        item.Title = Path.GetFileName(state.OutputPath);
         item.OutputPath = state.OutputPath;
         item.PartFilePath = string.Empty;
         FileDownloadStateStore.Delete(state.Id);
         item.AppendDiagnostic($"Saved: {state.OutputPath}");
+    }
+
+    /// <summary>Renames a finished file; a file that already has the name is kept and the next free one is used. Returns the new path.</summary>
+    internal static string MoveToFreeName(string source, string target)
+    {
+        while (true)
+        {
+            try
+            {
+                File.Move(source, target);
+                return target;
+            }
+            catch (IOException) when (File.Exists(target) && File.Exists(source))
+            {
+                target = GetUniqueOutputPath(Path.GetDirectoryName(target)!, Path.GetFileName(target));
+            }
+        }
     }
 
     private static List<FileDownloadSegmentState> CreateSegments(long totalBytes, int connections)
@@ -864,53 +892,6 @@ public sealed class HttpFileDownloadService
         return candidate;
     }
 
-    private static Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-    {
-        var headers = BrowserHeaders.Value;
-        if (headers is not { Count: > 0 })
-            return Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-
-        var hasCookie = false;
-        foreach (var (name, value) in headers)
-        {
-            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(value) || IsRestrictedHeader(name))
-                continue;
-
-            request.Headers.Remove(name);
-            request.Headers.TryAddWithoutValidation(name, value);
-            hasCookie |= name.Equals("Cookie", StringComparison.OrdinalIgnoreCase);
-        }
-
-        var client = hasCookie ? HttpBrowserCookies : Http;
-        return client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-    }
-
-    // Headers the HTTP stack manages itself; forwarding them from the browser would break requests.
-    private static bool IsRestrictedHeader(string name) =>
-        name.Equals("Host", StringComparison.OrdinalIgnoreCase)
-        || name.Equals("Range", StringComparison.OrdinalIgnoreCase)
-        || name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)
-        || name.Equals("Connection", StringComparison.OrdinalIgnoreCase)
-        || name.Equals("Accept-Encoding", StringComparison.OrdinalIgnoreCase);
-
-    private static HttpClient CreateClient(bool useCookies)
-    {
-        var handler = new HttpClientHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            AllowAutoRedirect = true,
-            UseCookies = useCookies
-        };
-        if (useCookies)
-            handler.CookieContainer = new CookieContainer();
-
-        var client = new HttpClient(handler)
-        {
-            Timeout = TimeSpan.FromHours(12)
-        };
-
-        client.DefaultRequestHeaders.UserAgent.ParseAdd(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36");
-        return client;
-    }
+    private static Task<HttpResponseMessage> SendAsync(string url, RangeHeaderValue? range, CancellationToken ct) =>
+        DownloadHttp.GetAsync(url, range, BrowserHeaders.Value, ct);
 }

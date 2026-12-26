@@ -36,7 +36,18 @@ public sealed class DirectDownloadLinkResolver
         EnsureSupported(url);
 
         if (TryExtractGoogleDriveFileId(url, out var fileId))
-            return await ResolveGoogleDriveAsync(url, fileId, ct);
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromMinutes(5));
+            try
+            {
+                return await ResolveGoogleDriveAsync(url, fileId, limit.Token);
+            }
+            catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+            {
+                throw new TimeoutException("Google Drive did not answer in time.", ex);
+            }
+        }
 
         return new ResolvedDirectDownload
         {

@@ -46,6 +46,7 @@ public static class PlatformStrings
         ["ExtConnectedHint"] = "Downloads you start in the browser now open in DownloadMaster.",
         ["ExtNotConnected"] = "Not connected yet",
         ["ExtNotConnectedHint"] = "Follow the three steps below. This turns green a few seconds after the extension is loaded.",
+        ["ExtAllowPrompt"] = "A browser extension wants to send downloads to DownloadMaster:\n\n{0}\n\nChoose Yes only if you just installed the DownloadMaster extension in this browser. You are asked once.",
     };
 
     public static readonly IReadOnlyDictionary<string, string> Arabic = new Dictionary<string, string>
@@ -88,5 +89,6 @@ public static class PlatformStrings
         ["ExtConnectedHint"] = "التنزيلات التي تبدأها في المتصفح ستفتح الآن في DownloadMaster.",
         ["ExtNotConnected"] = "غير متصلة بعد",
         ["ExtNotConnectedHint"] = "اتبع الخطوات الثلاث أدناه. سيتحول المؤشر إلى الأخضر بعد ثوانٍ من تحميل الإضافة.",
+        ["ExtAllowPrompt"] = "تريد إضافة متصفح إرسال التنزيلات إلى DownloadMaster:\n\n{0}\n\nاختر نعم فقط إذا كنت قد ثبّت إضافة DownloadMaster في هذا المتصفح للتو. يُطرح هذا السؤال مرة واحدة.",
     };
 }

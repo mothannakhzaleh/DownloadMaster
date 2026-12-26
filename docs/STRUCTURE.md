@@ -99,9 +99,16 @@ src/DownloadMaster/
 - **Browser downloads**: the extension cancels the browser download and POSTs `/api/v1/download` with cookies,
   referrer and user agent. The app shows the caught popup; the item carries those headers on every request.
 - **Videos**: the extension's video button posts `/api/v1/media-stream` (a sniffed HLS / DASH / MP4 stream, or the
-  page itself) → yt-dlp with `--add-header`, or the file engine for plain MP4.
+  page itself) → yt-dlp, which gets the headers through its standard input (never on the command line), or the file
+  engine for plain MP4.
+- **Who may connect**: `ExtensionTrust` knows the store id and the unpacked copy in the data folder; any other extension
+  gets 403 until the user allows it (`AllowedExtensions` in the settings).
 - **Files engine**: probe (`Range: bytes=0-0`) → N segments → finished connections split the largest remaining
-  segment → state saved about every second to `file-downloads/<id>.json` → `.part` renamed when complete → SHA-256.
+  segment → state saved about every second to `file-downloads/<id>.json` → `.part` renamed when complete (never over
+  another file) → web mark (`WebFileMark`) → SHA-256. `DownloadHttp` follows redirects itself, so cookies and login
+  headers stay with their site, and ends connections that go silent.
+- **Archives**: `ExtractionBudget` counts the bytes written and stops at 500 times the archive size (from 10 GB on) or
+  when the disk is nearly full.
 - **Remote control**: `RemoteServer` (off by default, port 45781) serves the phone page and a Bearer-token API.
   The desktop app is the host (`MainWindow.Remote.cs`, UI thread); `downloadmaster-cli serve` uses
   `ManagerRemoteHost` (no UI) plus the same local bridge for the extension.

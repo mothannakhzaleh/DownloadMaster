@@ -7,7 +7,7 @@ using System.Text;
 namespace DownloadEngine.Regression;
 
 /// <summary>One request the server answered.</summary>
-public sealed record ServedRequest(string Path, long? RangeStart, long? RangeEnd, int Status, string? Cookie);
+public sealed record ServedRequest(string Path, long? RangeStart, long? RangeEnd, int Status, string? Cookie, string? Authorization = null);
 
 /// <summary>
 /// Tiny HTTP/1.1 file server on 127.0.0.1 (random port) with byte-range support and knobs for the
@@ -41,6 +41,12 @@ public sealed class RangeServer : IAsyncDisposable
 
     /// <summary>Paths served without range support (always 200 + whole file, no Accept-Ranges).</summary>
     public ConcurrentDictionary<string, bool> NoRanges { get; } = new();
+
+    /// <summary>path → address it redirects to (302).</summary>
+    public ConcurrentDictionary<string, string> Redirects { get; } = new();
+
+    /// <summary>Goes silent after this many bytes of a request, keeping the connection open (null = never).</summary>
+    public Func<string, long, long?> StallAfter { get; set; } = (_, _) => null;
 
     /// <summary>path → Last-Modified header value (RFC 1123).</summary>
     public ConcurrentDictionary<string, string> LastModified { get; } = new();
@@ -98,6 +104,14 @@ public sealed class RangeServer : IAsyncDisposable
 
             headers.TryGetValue("Cookie", out var cookie);
 
+            headers.TryGetValue("Authorization", out var authorization);
+            if (Redirects.TryGetValue(path, out var location))
+            {
+                Log.Enqueue(new ServedRequest(path, null, null, 302, cookie, authorization));
+                await WriteHeadAsync(stream, "302 Found", 0, $"Location: {location}\r\n");
+                return;
+            }
+
             if (!Files.TryGetValue(path, out var content))
             {
                 Log.Enqueue(new ServedRequest(path, null, null, 404, cookie));
@@ -142,15 +156,22 @@ public sealed class RangeServer : IAsyncDisposable
             if (partial)
                 extra.Append($"Content-Range: bytes {start}-{end}/{content.Length}\r\n");
 
-            Log.Enqueue(new ServedRequest(path, partial ? start : null, partial ? end : null, partial ? 206 : 200, cookie));
+            Log.Enqueue(new ServedRequest(path, partial ? start : null, partial ? end : null, partial ? 206 : 200, cookie, authorization));
             await WriteHeadAsync(stream, partial ? "206 Partial Content" : "200 OK", length, extra.ToString());
 
             var rate = Throttle(path, start);
+            var stallAfter = StallAfter(path, start);
             var clock = Stopwatch.StartNew();
             long sent = 0;
             const int chunk = 16 * 1024;
             while (sent < length)
             {
+                if (sent >= stallAfter)
+                {
+                    await stream.FlushAsync(_cts.Token);
+                    await Task.Delay(Timeout.Infinite, _cts.Token);
+                }
+
                 var count = (int)Math.Min(chunk, length - sent);
                 await stream.WriteAsync(content.AsMemory((int)(start + sent), count), _cts.Token);
                 sent += count;

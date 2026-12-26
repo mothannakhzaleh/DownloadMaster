@@ -43,6 +43,9 @@ public sealed class AppSettings
     /// <summary>Let the browser extension hand browser downloads to DownloadMaster.</summary>
     public bool InterceptBrowserDownloads { get; set; } = true;
 
+    /// <summary>Origins of further browser extensions the user allowed to connect (ours are always allowed).</summary>
+    public List<string> AllowedExtensions { get; set; } = [];
+
     /// <summary>File extensions the extension always hands over (others only when large).</summary>
     public List<string> InterceptFileTypes { get; set; } =
     [

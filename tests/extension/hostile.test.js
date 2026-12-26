@@ -23,6 +23,7 @@ test('hostile XML and tag lines are read in linear time', async () => {
   quick('open CDATA', () => parseXml('<MPD>' + '<![CDATA['.repeat(n / 9)));
   quick('one long name', () => parseXml(`<MPD ${'a'.repeat(n)}></MPD>`));
   quick('quotes', () => parseXml(`<MPD ${'"" '.repeat(n / 3)}></MPD>`));
+  quick('many quotes', () => parseXml(`<MPD ${'"" '.repeat(n)}></MPD>`));
   quick('spaces', () => parseXml(`<MPD a${' '.repeat(n)}b></MPD>`));
   quick('HLS run', () => parseAttributes('A'.repeat(n)));
   quick('HLS spaces', () => parseAttributes(`A${' '.repeat(n)}`));

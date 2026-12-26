@@ -24,4 +24,20 @@ public static class AtomicFile
 
         File.Move(temp, path, overwrite: true);
     }
+
+    /// <summary>For a private file another program wrote. Windows keeps the user's folders private by itself.</summary>
+    public static void MakePrivate(string path)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        try
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // not ours to change
+        }
+    }
 }

@@ -31,6 +31,7 @@ public static class InstagramCookiesBuilder
         if (!File.Exists(SavedCookiesPath))
             return;
 
+        AtomicFile.MakePrivate(SavedCookiesPath); // yt-dlp and older versions left it readable for everyone
         var bytes = File.ReadAllBytes(SavedCookiesPath);
         if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
             File.WriteAllBytes(SavedCookiesPath, bytes.AsSpan(3).ToArray());
@@ -254,5 +255,5 @@ public static class InstagramCookiesBuilder
     }
 
     private static void WriteUtf8WithoutBom(string path, string content) =>
-        File.WriteAllText(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        AtomicFile.WriteAllText(path, content);
 }

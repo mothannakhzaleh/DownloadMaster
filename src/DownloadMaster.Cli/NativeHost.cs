@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -37,7 +36,7 @@ public static class NativeHost
         if (args.Count > 0 && args[0].StartsWith("chrome-extension://", StringComparison.Ordinal))
             return args[0].TrimEnd('/');
         return args.Count >= 2 && Path.GetFileName(args[0]) == $"{HostName}.json" && args[1] == FirefoxExtensionId
-            ? "moz-extension://" + FirefoxExtensionId.Replace('@', '.')
+            ? ExtensionTrust.FirefoxNativeOrigin
             : null;
     }
 
@@ -206,19 +205,6 @@ public static class NativeHost
 
     private const string WindowsFirefoxKey = @"Software\Mozilla\NativeMessagingHosts";
 
-    /// <summary>
-    /// The id Chromium gives an unpacked extension: the first 16 bytes of the SHA-256 of its folder path,
-    /// each hex digit written as a letter from a to p.
-    /// </summary>
-    public static string UnpackedExtensionId(string folder)
-    {
-        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        if (OperatingSystem.IsWindows() && path.Length > 1 && path[1] == ':')
-            path = char.ToUpperInvariant(path[0]) + path[1..];
-        var hash = SHA256.HashData(OperatingSystem.IsWindows() ? Encoding.Unicode.GetBytes(path) : Encoding.UTF8.GetBytes(path));
-        return string.Concat(hash.Take(16).Select(b => $"{(char)('a' + (b >> 4))}{(char)('a' + (b & 15))}"));
-    }
-
     public static bool IsExtensionId(string id) => id.Length == 32 && id.All(c => c is >= 'a' and <= 'p');
 
     public static int Install(IReadOnlyList<string> extensionIds)
@@ -231,7 +217,7 @@ public static class NativeHost
         }
 
         // The copy the app installs with "Load unpacked", plus the ids given on the command line.
-        var ids = extensionIds.Append(UnpackedExtensionId(Path.Combine(AppPaths.DataDir, "browser-extension"))).Distinct().ToList();
+        var ids = extensionIds.Append(ExtensionTrust.UnpackedExtensionId(Path.Combine(AppPaths.DataDir, "browser-extension"))).Distinct().ToList();
         foreach (var (path, json) in Manifests(program, ids))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);

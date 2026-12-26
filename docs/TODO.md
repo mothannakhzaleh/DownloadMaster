@@ -5,6 +5,12 @@ Done items are removed; see the git history and README for what already ships.
 
 ## Next up
 
+### App
+- Update yt-dlp from inside the app (it stays at the version the package was built with, and sites change every few
+  weeks), and tell users about new app versions.
+- yt-dlp needs a JavaScript runtime for all YouTube formats (it warns today): bundle one, such as Deno.
+- Write a crash log.
+
 ### Verify on real systems
 - **Status:** CI builds and tests pass on Windows, Linux and macOS; nobody has run the packages by hand yet.
 - Launch the macOS `.dmg` / `.app` (Apple Silicon and Intel) and the Linux `.deb` / `.tar.gz` on a desktop.
@@ -25,6 +31,8 @@ Done items are removed; see the git history and README for what already ships.
 - Instagram and Facebook button: the data of real Facebook reels, photo posts and photo stories was checked in a
   logged-in browser (December 2026). Still to try there: Facebook video stories and albums, everything on Instagram,
   and the button itself on both sites.
+- Next version (after 2.4.2 is approved): includes a fix for manifests with very many quotes, which could freeze the
+  download tab.
 - Chrome Web Store: 2.4.2 has been in review since December 25, 2026 (users have 2.0.2 until it is approved). Then
   set up the automatic upload (chrome-web-store.md) and submit it to Edge Add-ons.
 - Try the Firefox build in Firefox, then submit it to addons.mozilla.org; check the data-collection entries of its

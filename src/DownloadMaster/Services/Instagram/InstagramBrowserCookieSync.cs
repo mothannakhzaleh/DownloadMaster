@@ -72,7 +72,7 @@ public static class InstagramBrowserCookieSync
             return (false, string.Format(loc.Get("InstagramSyncExtensionNoSession"), name));
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-        await File.WriteAllTextAsync(outputPath, content, ct);
+        AtomicFile.WriteAllText(outputPath, content);
         return InstagramCookieSession.ValidateCookiesFile(outputPath)
             ? (true, null)
             : (false, string.Format(loc.Get("InstagramSyncExtensionNoSession"), name));

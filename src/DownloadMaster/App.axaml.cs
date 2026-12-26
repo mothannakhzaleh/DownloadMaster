@@ -242,6 +242,8 @@ public partial class App : Application
                 _window?.HandleLaunch(launch);
         });
 
+        _bridge.Trust = new ExtensionTrust(() => _window?.AllowedExtensions ?? []);
+        _bridge.ApprovalNeeded += origin => Dispatcher.UIThread.Post(() => _window?.AskAboutExtension(origin));
         _bridge.CookiesReceived = ExtensionCookieRelay.Deliver;
         ExtensionCookieRelay.BridgeAvailable = () => _bridge?.IsRunning == true;
         ExtensionCookieRelay.ExtensionVersion = () => _bridge?.ExtensionVersion;

@@ -4,6 +4,17 @@
 
 ### What's new
 
+#### Fixes and security
+
+- Downloads no longer hang when the connection goes silent: the app reconnects and continues
+- MP3, MKV and WebM now work for video downloads; before, the choice had no effect
+- A finished download is never lost when a file with the same name appeared meanwhile
+- Titles with `%` or `$` keep their name
+- Your browser's cookies stay with the site they belong to, and off the command line of yt-dlp
+- Downloaded programs carry Windows' "from the internet" mark, so SmartScreen checks them
+- Archives that unpack to a suspicious size or would fill the disk are stopped
+- Only the DownloadMaster extension may connect to the app; it asks once about any other
+
 #### Queues, limits and remote access
 
 - Named queues with their own number of downloads, speed limit and daily window; a queue for new videos

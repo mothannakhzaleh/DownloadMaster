@@ -37,8 +37,8 @@ public sealed class InstagramCookieSession : IDisposable
 
     public static InstagramCookieSession Create(string? sourceCookiesPath)
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), "DownloadMaster", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
+        // A login: only this user may open the folder (Linux and macOS share the temp folder between users).
+        var tempDir = Directory.CreateTempSubdirectory("DownloadMaster-").FullName;
         var cookieFilePath = Path.Combine(tempDir, "cookies.txt");
         var session = new InstagramCookieSession(tempDir, cookieFilePath);
 
@@ -65,20 +65,12 @@ public sealed class InstagramCookieSession : IDisposable
         if (string.IsNullOrWhiteSpace(sourceCookieFile) || !File.Exists(sourceCookieFile))
             throw new InvalidOperationException("Instagram cookies are missing or expired.");
 
-        var tempDir = Path.Combine(Path.GetTempPath(), "DownloadMaster", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
+        // A login: only this user may open the folder (Linux and macOS share the temp folder between users).
+        var tempDir = Directory.CreateTempSubdirectory("DownloadMaster-").FullName;
         var cookieFilePath = Path.Combine(tempDir, "cookies.txt");
         File.Copy(sourceCookieFile, cookieFilePath, true);
         StripUtf8BomIfPresent(cookieFilePath);
         return (cookieFilePath, tempDir);
-    }
-
-    public string GetYtDlpArguments()
-    {
-        if (!HasCookies)
-            throw new InvalidOperationException(ExportError ?? "No Instagram cookies found.");
-
-        return $" --cookies \"{CookieFilePath}\"";
     }
 
     public static string FormatError(string rawMessage, LocalizationService loc)

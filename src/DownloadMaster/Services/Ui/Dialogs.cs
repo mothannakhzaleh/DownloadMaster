@@ -35,6 +35,13 @@ public static class Dialogs
     public static Task<bool> ConfirmAsync(Visual? owner, string? message, string title) =>
         ShowCoreAsync(message, title, DialogKind.Question, confirm: true, owner);
 
+    /// <summary>
+    /// Yes/No question that something outside the app raised, while the user may be in another program: comes to the
+    /// front, and Enter means No.
+    /// </summary>
+    public static Task<bool> ConfirmOutsideRequestAsync(string? message, string title) =>
+        ShowCoreAsync(message, title, DialogKind.Warning, confirm: true, outsideRequest: true);
+
     public static Window? FindOwner(Visual? visual = null)
     {
         if (visual is not null && TopLevel.GetTopLevel(visual) is Window window)
@@ -51,9 +58,10 @@ public static class Dialogs
         string title,
         DialogKind kind,
         bool confirm,
-        Visual? ownerVisual = null)
+        Visual? ownerVisual = null,
+        bool outsideRequest = false)
     {
-        var owner = FindOwner(ownerVisual);
+        var owner = outsideRequest ? null : FindOwner(ownerVisual);
         var result = false;
 
         var dialog = new Window
@@ -63,11 +71,12 @@ public static class Dialogs
             MinWidth = 340,
             MaxWidth = 560,
             CanResize = false,
-            ShowInTaskbar = false,
+            ShowInTaskbar = outsideRequest,
+            Topmost = outsideRequest,
             WindowStartupLocation = owner is null
                 ? WindowStartupLocation.CenterScreen
                 : WindowStartupLocation.CenterOwner,
-            FlowDirection = owner?.FlowDirection ?? FlowDirection.LeftToRight
+            FlowDirection = (owner ?? FindOwner())?.FlowDirection ?? FlowDirection.LeftToRight
         };
 
         var icon = new TextBlock
@@ -109,10 +118,10 @@ public static class Dialogs
 
         if (confirm)
         {
-            var yes = new Button { Content = YesLabel, IsDefault = true };
+            var yes = new Button { Content = YesLabel, IsDefault = !outsideRequest };
             yes.Classes.Add("primary");
             yes.Click += (_, _) => { result = true; dialog.Close(); };
-            var no = new Button { Content = NoLabel, IsCancel = true };
+            var no = new Button { Content = NoLabel, IsCancel = true, IsDefault = outsideRequest };
             no.Classes.Add("secondary");
             no.Click += (_, _) => { result = false; dialog.Close(); };
             buttons.Children.Add(yes);
@@ -146,6 +155,8 @@ public static class Dialogs
             var closed = new TaskCompletionSource();
             dialog.Closed += (_, _) => closed.TrySetResult();
             dialog.Show();
+            if (outsideRequest)
+                dialog.Activate();
             await closed.Task;
         }
 

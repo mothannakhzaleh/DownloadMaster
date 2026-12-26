@@ -8,7 +8,7 @@ namespace DownloadMaster.Services.Bridge;
 
 /// <summary>
 /// Tiny HTTP/1.1 server on 127.0.0.1:45780 for the browser extension and for second app instances.
-/// Loopback only; browser requests must come from an extension origin, and the Host header must be
+/// Loopback only; browser requests must come from an extension the user trusts, and the Host header must be
 /// the loopback address (blocks web pages and DNS-rebinding attacks).
 /// </summary>
 public sealed class LocalBridgeServer : IDisposable
@@ -32,6 +32,12 @@ public sealed class LocalBridgeServer : IDisposable
 
     /// <summary>Instagram media from the extension; return true when that collection is still wanted.</summary>
     public Func<BridgeInstagramCollectRequest, bool>? InstagramCollectReceived { get; set; }
+
+    /// <summary>Decides which extensions may connect; null allows every extension.</summary>
+    public ExtensionTrust? Trust { get; set; }
+
+    /// <summary>An extension the user has not allowed yet tried to connect (raised once per extension and run).</summary>
+    public event Action<string>? ApprovalNeeded;
 
     public bool IsRunning => _listener is not null;
 
@@ -117,11 +123,17 @@ public sealed class LocalBridgeServer : IDisposable
         var origin = request.Header("Origin");
         if (origin is not null && !IsExtensionOrigin(origin))
             return BridgeResponse.Error(403, "Origin not allowed");
-        if (origin is not null)
-            LastExtensionContactUtc = DateTime.UtcNow;
-
         if (request.Method == "OPTIONS")
             return new BridgeResponse(204, null);
+        if (origin is not null && Trust is { } trust && !trust.IsTrusted(origin))
+        {
+            if (trust.ShouldAsk(origin))
+                ApprovalNeeded?.Invoke(origin);
+            return BridgeResponse.Error(403, "Allow this extension in the DownloadMaster app, then try again");
+        }
+
+        if (origin is not null)
+            LastExtensionContactUtc = DateTime.UtcNow;
 
         var path = request.Path.Split('?')[0].TrimEnd('/');
         switch (request.Method, path)

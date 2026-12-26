@@ -260,8 +260,12 @@ public static partial class ArchiveExtractor
                 var target = CreateUniqueFolder(parent, firstInfo.BaseName);
                 try
                 {
-                    await Task.Run(() => ExtractIntoAsync(firstInfo.Format, first, target, sevenZip, ct), ct)
-                        .ConfigureAwait(false);
+                    var budget = new ExtractionBudget(target, GetSetParts(firstInfo).Sum(part => new FileInfo(part).Length));
+                    await Task.Run(async () =>
+                    {
+                        await ExtractIntoAsync(firstInfo.Format, first, target, sevenZip, budget, ct).ConfigureAwait(false);
+                        WebFileMark.CopyToFolder(first, target);
+                    }, ct).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -344,8 +348,9 @@ public static partial class ArchiveExtractor
     /// Extracts a .zip into <paramref name="targetDir"/> after checking every entry; an unsafe entry
     /// rejects the whole archive before anything is written. Returns the number of files written.
     /// </summary>
-    public static int ExtractZip(string zipPath, string targetDir, CancellationToken ct = default)
+    public static int ExtractZip(string zipPath, string targetDir, ExtractionBudget? budget = null, CancellationToken ct = default)
     {
+        budget ??= new ExtractionBudget(targetDir, new FileInfo(zipPath).Length);
         using var archive = ZipFile.OpenRead(zipPath);
         var plan = new List<(ZipArchiveEntry Entry, string Destination, bool IsDirectory)>();
         foreach (var entry in archive.Entries)
@@ -356,6 +361,11 @@ public static partial class ArchiveExtractor
             var isDirectory = entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\');
             plan.Add((entry, destination, isDirectory));
         }
+
+        long total = 0;
+        foreach (var (entry, _, _) in plan)
+            total = entry.Length > long.MaxValue - total ? long.MaxValue : total + entry.Length;
+        budget.CheckTotal(total);
 
         var files = 0;
         foreach (var (entry, destination, isDirectory) in plan)
@@ -368,18 +378,48 @@ public static partial class ArchiveExtractor
             }
 
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destination)!);
-            entry.ExtractToFile(destination, overwrite: true);
+            ExtractZipEntry(entry, destination, budget, ct);
             files++;
         }
 
         return files;
     }
 
+    /// <summary>Like ZipArchiveEntry.ExtractToFile (Unix permissions, date), but counting what is really written.</summary>
+    private static void ExtractZipEntry(ZipArchiveEntry entry, string destination, ExtractionBudget budget, CancellationToken ct)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows() && (UnixFileMode)((entry.ExternalAttributes >> 16) & 0x1FF) is var mode and not UnixFileMode.None)
+            options.UnixCreateMode = mode;
+
+        using (var source = entry.Open())
+        using (var file = new FileStream(destination, options))
+        {
+            var buffer = new byte[128 * 1024];
+            int read;
+            while ((read = source.Read(buffer)) > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                budget.Take(read);
+                file.Write(buffer, 0, read);
+            }
+        }
+
+        try
+        {
+            File.SetLastWriteTime(destination, entry.LastWriteTime.DateTime);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // the date is not worth failing for
+        }
+    }
+
     /// <summary>
     /// Unpacks a tar stream into <paramref name="targetDir"/>: regular files and folders only
     /// (links, devices and FIFOs are skipped), every path checked like <see cref="ResolveEntryPath"/>.
     /// </summary>
-    public static async Task<int> ExtractTarAsync(Stream tar, string targetDir, CancellationToken ct = default)
+    public static async Task<int> ExtractTarAsync(Stream tar, string targetDir, ExtractionBudget budget, CancellationToken ct = default)
     {
         await using var reader = new TarReader(tar, leaveOpen: true);
         var files = 0;
@@ -398,6 +438,7 @@ public static partial class ArchiveExtractor
                     if (ResolveEntryPath(targetDir, entry.Name) is not { } destination)
                         break;
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destination)!);
+                    budget.Take(entry.Length); // a tar entry cannot hold more than it states
                     await entry.ExtractToFileAsync(destination, overwrite: true, ct).ConfigureAwait(false);
                     files++;
                     break;
@@ -431,18 +472,18 @@ public static partial class ArchiveExtractor
         return null;
     }
 
-    private static async Task ExtractIntoAsync(ArchiveFormat format, string archive, string target, string? sevenZip, CancellationToken ct)
+    private static async Task ExtractIntoAsync(ArchiveFormat format, string archive, string target, string? sevenZip, ExtractionBudget budget, CancellationToken ct)
     {
         switch (format)
         {
             case ArchiveFormat.Zip:
-                ExtractZip(archive, target, ct);
+                ExtractZip(archive, target, budget, ct);
                 break;
 
             case ArchiveFormat.Tar:
             {
                 await using var file = OpenRead(archive);
-                await ExtractTarAsync(file, target, ct).ConfigureAwait(false);
+                await ExtractTarAsync(file, target, budget, ct).ConfigureAwait(false);
                 break;
             }
 
@@ -450,29 +491,51 @@ public static partial class ArchiveExtractor
             {
                 await using var file = OpenRead(archive);
                 await using var gzip = new GZipStream(file, CompressionMode.Decompress);
-                await ExtractTarAsync(gzip, target, ct).ConfigureAwait(false);
+                await ExtractTarAsync(gzip, target, budget, ct).ConfigureAwait(false);
                 break;
             }
 
             case ArchiveFormat.TarXz:
-                await ExtractTarXzAsync(sevenZip!, archive, target, ct).ConfigureAwait(false);
+                await ExtractTarXzAsync(sevenZip!, archive, target, budget, ct).ConfigureAwait(false);
                 break;
 
             default:
-                await RunSevenZipAsync(sevenZip!, archive, target, ct).ConfigureAwait(false);
+                await RunSevenZipAsync(sevenZip!, archive, target, budget, ct).ConfigureAwait(false);
                 break;
         }
     }
 
-    private static async Task RunSevenZipAsync(string sevenZip, string archive, string target, CancellationToken ct)
+    private static async Task RunSevenZipAsync(string sevenZip, string archive, string target, ExtractionBudget budget, CancellationToken ct)
     {
+        // The sizes first (a failure here, such as a missing password, shows up again below with its message).
+        var list = await ExternalToolRunner.RunAsync(
+            sevenZip, ["l", "-slt", "-bd", "-p", "--", archive], TimeSpan.FromMinutes(10), ct).ConfigureAwait(false);
+        if (list is { TimedOut: false, ExitCode: 0 or 1 })
+            budget.CheckTotal(ListedBytes(list.Output));
+
+        // 7-Zip writes by itself, so watch the disk while it runs.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var watch = new Timer(_ =>
+        {
+            if (budget.IsDiskNearlyFull)
+                try { stop.Cancel(); } catch (ObjectDisposedException) { }
+        }, null, 500, 500);
+
         // x = keep folders, -y = yes to all, -bd = no progress meter, -p = empty password (never prompt;
         // an encrypted archive fails with "Wrong password"), -- = the archive name is never a switch.
-        var result = await ExternalToolRunner.RunAsync(
-            sevenZip,
-            ["x", "-y", "-bd", "-p", "-o" + target, "--", archive],
-            TimeSpan.FromHours(6),
-            ct).ConfigureAwait(false);
+        ExternalToolRunner.Result result;
+        try
+        {
+            result = await ExternalToolRunner.RunAsync(
+                sevenZip,
+                ["x", "-y", "-bd", "-p", "-o" + target, "--", archive],
+                TimeSpan.FromHours(6),
+                stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw ExtractionBudget.DiskFull();
+        }
 
         // 0 = OK, 1 = warnings (for example a locked file was skipped); 2+ = errors.
         if (result.TimedOut)
@@ -481,7 +544,23 @@ public static partial class ArchiveExtractor
             throw new IOException(SevenZipError(result));
     }
 
-    private static async Task ExtractTarXzAsync(string sevenZip, string archive, string target, CancellationToken ct)
+    /// <summary>Sum of the "Size = n" lines of "7z l -slt", which start after the archive's own properties.</summary>
+    internal static long ListedBytes(string listing)
+    {
+        long total = 0;
+        var inEntries = false;
+        foreach (var line in listing.AsSpan().EnumerateLines())
+        {
+            if (line.StartsWith("----------"))
+                inEntries = true;
+            else if (inEntries && line.StartsWith("Size = ") && long.TryParse(line[7..], out var size) && size > 0)
+                total = size > long.MaxValue - total ? long.MaxValue : total + size;
+        }
+
+        return total;
+    }
+
+    private static async Task ExtractTarXzAsync(string sevenZip, string archive, string target, ExtractionBudget budget, CancellationToken ct)
     {
         // 7-Zip only removes the .xz layer (it would leave a .tar); stream that into the tar reader.
         using var process = System.Diagnostics.Process.Start(
@@ -492,7 +571,7 @@ public static partial class ArchiveExtractor
 
         try
         {
-            await ExtractTarAsync(process.StandardOutput.BaseStream, target, ct).ConfigureAwait(false);
+            await ExtractTarAsync(process.StandardOutput.BaseStream, target, budget, ct).ConfigureAwait(false);
             // Drain anything after the tar end marker so 7-Zip can exit.
             await process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, ct).ConfigureAwait(false);
             await process.WaitForExitAsync(ct).ConfigureAwait(false);

@@ -347,6 +347,23 @@ public partial class MainWindow : Window
             StatusText.Text = $"{StatusText.Text} · {_loc.Get("BridgeUnavailable")} {error}";
     }
 
+    /// <summary>A copy, because the bridge reads it from its own threads.</summary>
+    public IReadOnlyList<string> AllowedExtensions => Volatile.Read(ref _allowedExtensions) ?? [.. _settings.Current.AllowedExtensions ?? []];
+
+    private string[]? _allowedExtensions;
+
+    /// <summary>An unknown browser extension wants to connect: allow it for good, or refuse it until the next start.</summary>
+    public async void AskAboutExtension(string origin)
+    {
+        if (!await Dialogs.ConfirmOutsideRequestAsync(string.Format(_loc.Get("ExtAllowPrompt"), origin), _loc.Get("ExtTitle")))
+            return;
+
+        string[] allowed = [.. AllowedExtensions, origin];
+        _settings.Current.AllowedExtensions = [.. allowed];
+        _settings.Save(_settings.Current);
+        Volatile.Write(ref _allowedExtensions, allowed);
+    }
+
     /// <summary>A browser download handed over by the extension (POST /api/v1/download).</summary>
     public async void ShowCaughtDownload(Services.Bridge.BridgeDownloadRequest request)
     {
@@ -2236,6 +2253,7 @@ public partial class MainWindow : Window
         if (!await dlg.ShowDialog<bool>(this) || dlg.ResultSettings is null)
             return;
 
+        dlg.ResultSettings.AllowedExtensions = [.. AllowedExtensions]; // may have grown while the window was open
         _settings.Save(dlg.ResultSettings);
         (Avalonia.Application.Current as App)?.ApplyRemoteAccess(_settings);
         ApplySchedulerSettings();

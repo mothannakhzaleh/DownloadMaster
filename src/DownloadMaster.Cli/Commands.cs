@@ -368,6 +368,9 @@ public static class Commands
             InterceptEnabled = current.InterceptBrowserDownloads,
             FileTypes = current.InterceptFileTypes
         });
+        bridge.Trust = new ExtensionTrust(() => current.AllowedExtensions ?? []);
+        bridge.ApprovalNeeded += origin => Log(
+            $"Refused an unknown browser extension: {origin}. If it is DownloadMaster, add it to \"AllowedExtensions\" in {Path.Combine(AppPaths.DataDir, "settings.json")} and restart.");
         HookBridge(bridge, host, current, saveFolder);
         var bridgeOn = bridge.TryStart(out var bridgeError);
 

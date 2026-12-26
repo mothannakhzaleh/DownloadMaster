@@ -62,11 +62,15 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 - **SHA-256** shown after each download (*Copy SHA-256*)
 - **Batch download** with patterns like `https://example.com/part_[01-20].rar`, `img_[a-f].jpg`, `[1-100:5]`
 - **Category folders** (optional): Video, Music, Programs, Compressed, Documents, Images, Other
-- **Extract archives when done** (optional): `.zip` and `.tar(.gz)` built in; `.7z`, `.rar`, `.tar.xz` and split / multi-part sets (`.part1.rar`, `.r00`, `.7z.001`) with 7-Zip, once every part is downloaded; zip-slip safe; can delete the archive afterwards
+- **Extract archives when done** (optional): `.zip` and `.tar(.gz)` built in; `.7z`, `.rar`, `.tar.xz` and split / multi-part sets (`.part1.rar`, `.r00`, `.7z.001`) with 7-Zip, once every part is downloaded; safe against entries that escape the folder, "zip bombs" and a full disk; can delete the archive afterwards
 - **Antivirus scan after download** (optional): Windows Defender on Windows, ClamAV (`clamscan`) on macOS / Linux; a threat is flagged in the list and the file is kept
+- **Marked as downloaded from the internet** on Windows, like in a browser, so SmartScreen checks programs before they run (also those unpacked from an archive)
+- **Your login stays with its site**: cookies are not sent along when a link redirects to another site
+- A connection that goes silent for a minute is replaced and the download continues
 
 ### Video (yt-dlp)
 - YouTube, X/Twitter and 1000+ sites · fetch preview with auto-detected quality and format
+- **MP4, MKV, WebM or MP3**: MP3 extracts the audio; WebM only where the site offers it (otherwise the site's own type is kept)
 - Playlists · progress, speed and ETA · **Open folder** and **Play** when done
 
 ### Instagram
@@ -131,6 +135,7 @@ Nothing else to install: each package contains the app, **yt-dlp**, **FFmpeg** a
 **Install the browser extension:** right-click the tray icon → **Install browser extension…** (or Settings →
 *Browser extension…*). It opens your browser's extensions page; turn on **Developer mode**, click
 **Load unpacked** and pick the folder the window shows. The window turns green when the extension is connected.
+An extension the app does not know (Firefox, or a copy loaded from another folder) has to be allowed once in the app.
 
 #### macOS: first launch (unsigned app)
 

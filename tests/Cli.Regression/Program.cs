@@ -308,6 +308,169 @@ await Run("bridge /api/v1/cookies route", async () =>
     Check(got?.Cookies is [{ Name: "sessionid", Value: "42%3Axyz", HttpOnly: true, ExpirationDate: 1900000000 }], "parsed cookie");
 });
 
+await Run("only trusted extensions may connect", async () =>
+{
+    var allowed = new List<string>();
+    var trust = new ExtensionTrust(() => allowed);
+    var unpacked = ExtensionTrust.UnpackedExtensionId(Path.Combine(AppPaths.DataDir, "browser-extension"));
+    Check(trust.IsTrusted("chrome-extension://" + ExtensionTrust.ChromeWebStoreId), "the store's extension");
+    Check(trust.IsTrusted("chrome-extension://" + unpacked), "the copy the app installs");
+    Check(trust.IsTrusted(NativeHost.OriginFromArguments(["/x/com.downloadmaster.bridge.json", NativeHost.FirefoxExtensionId])!), "Firefox through the native helper");
+
+    const string stranger = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+    Check(!trust.IsTrusted(stranger), "a stranger is not trusted");
+    using var bridge = new LocalBridgeServer(() => new BridgeStatus()) { Trust = trust };
+    var asked = new List<string>();
+    var downloads = 0;
+    bridge.ApprovalNeeded += asked.Add;
+    bridge.DownloadRequested += _ => downloads++;
+    if (!bridge.TryStart(out var error))
+    {
+        Console.WriteLine($"       (skipped: {error})");
+        return;
+    }
+
+    using var http = new HttpClient();
+    async Task<int> Post(string? origin)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{LocalBridgeServer.Port}/api/v1/download")
+        {
+            Content = new StringContent("""{"url":"https://example.com/a.zip"}""", Encoding.UTF8, "application/json")
+        };
+        if (origin is not null)
+            request.Headers.Add("Origin", origin);
+        using var response = await http.SendAsync(request);
+        return (int)response.StatusCode;
+    }
+
+    Check(await Post(stranger) == 403 && await Post(stranger) == 403 && downloads == 0, "a stranger is refused");
+    Check(asked is [stranger], $"the user is asked once ({asked.Count})");
+    Check(bridge.LastExtensionContactUtc is null, "a refused extension does not count as connected");
+    Check(await Post("https://evil.example") == 403 && asked.Count == 1, "a web page is refused without a question");
+    allowed.Add(stranger);
+    Check(await Post(stranger) == 202 && downloads == 1, "works once allowed");
+});
+
+await Run("yt-dlp arguments: file type, names, no login on the command line", () =>
+{
+    static DownloadItem Video(string format, string title) => new()
+    {
+        Url = "https://example.com/watch?v=1", Title = title, Format = format, Quality = "720p", SaveFolder = Path.Combine("root", "100% mine"),
+        RequestHeaders = new Dictionary<string, string> { ["Cookie"] = "session=secret; it='s", ["User-Agent"] = "UA \"x\"", ["Bad"] = "a\nb" }
+    };
+    static string After(IReadOnlyList<string> args, string name) => args[args.ToList().IndexOf(name) + 1];
+
+    var settings = new AppSettings();
+    var mp3 = YtDlpService.BuildDownloadArguments(Video("mp3", "Song"), settings);
+    Check(mp3.Contains("--extract-audio") && After(mp3, "--audio-format") == "mp3", "MP3 extracts the audio");
+    Check(After(YtDlpService.BuildDownloadArguments(Video("mkv", "a"), settings), "--remux-video") == "mkv", "MKV");
+    Check(After(YtDlpService.BuildDownloadArguments(Video("mp4", "a"), settings), "--merge-output-format") == "mp4", "MP4");
+    Check(After(YtDlpService.BuildDownloadArguments(Video("webm", "a"), settings), "-S").Contains("webm"), "WebM");
+    Check(!mp3.Any(a => a.Contains("secret") || a.Contains("Cookie")), "cookies must not be on the command line");
+
+    const string percent = "%(downloadmaster_none|%)s"; // a literal % for yt-dlp
+    var plain = YtDlpService.BuildDownloadArguments(Video("mkv", "a"), settings, hasFfmpeg: false);
+    Check(!plain.Contains("--remux-video") && !plain.Contains("--merge-output-format"), "nothing that needs FFmpeg without FFmpeg");
+    Check(After(YtDlpService.BuildDownloadArguments(Video("mkv", "a"), settings), "-o") == After(YtDlpService.BuildDownloadArguments(Video("mkv", "a"), settings), "-o"),
+        "the working name is the same next time, so a partial file continues");
+
+    var output = After(YtDlpService.BuildDownloadArguments(Video("mp4", "Vol. 1: 50%(off)s"), settings), "-o");
+    Check(output == Path.Combine("root", $"100{percent} mine", FormatHelpers.SanitizeFileName("Vol. 1: 50%(off)s").Replace("%", percent) + "_720p.%(ext)s"), $"name '{output}'");
+    settings.NamingTemplate = "{title}";
+    Check(Path.GetFileName(After(YtDlpService.BuildDownloadArguments(Video("mp4", "a.b"), settings), "-o")) == "a.b.%(ext)s", "a pattern without {ext} keeps the dots of the title");
+
+    var secret = YtDlpService.HeaderOptions(Video("mp4", "a").RequestHeaders);
+    Check(secret == "--add-header 'Cookie:session=secret; it='\"'\"'s'\n--add-header 'User-Agent:UA \"x\"'\n", $"options on stdin: {secret}");
+    var foreign = YtDlpService.HeaderOptions(new Dictionary<string, string> { ["Cookie"] = "a=1; name=José; b=2", ["Referer"] = "https://example.com/é", ["X-Name"] = "é" });
+    Check(foreign == "--add-header 'Cookie:a=1; b=2'\n--add-header 'Referer:https://example.com/%C3%A9'\n", $"other letters: {foreign}");
+    return Task.CompletedTask;
+});
+
+await Run("yt-dlp for real: MP3 and MKV, odd titles, cookies through stdin", async () =>
+{
+    // Uses the tools of a developer's checkout; CI has none.
+    var tools = Path.Combine(repoRoot, "src", "DownloadMaster", "tools");
+    var oldPath = Environment.GetEnvironmentVariable("PATH");
+    Environment.SetEnvironmentVariable("PATH", string.Join(Path.PathSeparator, tools, Path.Combine(tools, "ffmpeg"), oldPath));
+    try
+    {
+        ToolLocator.ConfigureBundled();
+        if (!ToolLocator.HasYtDlp || !ToolLocator.HasFfmpeg)
+        {
+            Console.WriteLine("       (skipped: yt-dlp or FFmpeg not found)");
+            return;
+        }
+
+        var sample = Path.Combine(runDir, "sample.mp4");
+        var made = await ExternalToolRunnerForTests(ToolLocator.FfmpegExePath!, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=1:s=64x64",
+            "-f", "lavfi", "-i", "sine=d=1", "-shortest", sample);
+        Check(made == 0, "FFmpeg made the sample");
+        files.Files["/clip.mp4"] = await File.ReadAllBytesAsync(sample);
+        const string cookie = "session=it's%20$HOME; theme=dark";
+        files.RequiredCookie["/clip.mp4"] = cookie;
+
+        const string title = "50%(off)s 100% $PATH %PATH% it's";
+        var folder = Path.Combine(saveDir, "100% real");
+        Directory.CreateDirectory(folder);
+        var earlier = Path.Combine(folder, $"{title}_best.mp4");
+        await File.WriteAllTextAsync(earlier, "downloaded before");
+        await Task.WhenAll(new[] { "mp3", "mkv" }.Select(async format =>
+        {
+            var item = new DownloadItem
+            {
+                Url = files.Url("/clip.mp4"), Title = title, Format = format, Quality = "best", NoPlaylist = true, SaveFolder = folder,
+                RequestHeaders = new Dictionary<string, string> { ["Cookie"] = cookie }
+            };
+            await new YtDlpService().DownloadAsync(item, new AppSettings(), null);
+            Check(Path.GetFileName(item.OutputPath) == $"{title}_best.{format}", $"{format}: saved as '{item.OutputPath}'");
+            Check(Path.GetFileName(Path.GetDirectoryName(item.OutputPath)) == "100% real", "folder name");
+            var head = new byte[4];
+            using (var file = File.OpenRead(item.OutputPath))
+                file.ReadExactly(head);
+            Check(format == "mkv" ? head[0] == 0x1A && head[1] == 0x45 : head.AsSpan(0, 3).SequenceEqual("ID3"u8) || head[0] == 0xFF, $"{format} content");
+            if (OperatingSystem.IsWindows())
+                Check(WebFileMark.IsSet(item.OutputPath), "marked as coming from the internet");
+        }));
+
+        Check(await File.ReadAllTextAsync(earlier) == "downloaded before", "an MP4 downloaded earlier must survive the conversions");
+        Check(Directory.GetFiles(folder).Length == 3, $"no leftovers: {string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName))}");
+
+        // Without the cookie: the message is the site's error, not yt-dlp's remarks about its options.
+        var refused = string.Empty;
+        try
+        {
+            await new YtDlpService().FetchInfoAsync(files.Url("/clip.mp4"), requestHeaders: new Dictionary<string, string> { ["Cookie"] = "other=1" });
+        }
+        catch (InvalidOperationException ex) { refused = ex.Message; }
+        Check(refused.StartsWith("ERROR") && refused.Contains("403"), $"error text '{refused}'");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable("PATH", oldPath);
+        ToolLocator.ConfigureBundled();
+    }
+});
+
+await Run("login files are private", () =>
+{
+    var source = Path.Combine(runDir, "login.txt");
+    AtomicFile.WriteAllText(source, "# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tx\n");
+    var (file, folder) = InstagramCookieSession.CopyForDownload(source);
+    Check(File.Exists(file), "copied");
+    if (!OperatingSystem.IsWindows())
+    {
+        const UnixFileMode others = (UnixFileMode)0b000_111_111;
+        Check((File.GetUnixFileMode(source) & others) == 0, "the saved file is for this user only");
+        Check((File.GetUnixFileMode(folder) & others) == 0, "the temporary folder is for this user only");
+        File.SetUnixFileMode(source, (UnixFileMode)0b110_100_100);
+        AtomicFile.MakePrivate(source);
+        Check((File.GetUnixFileMode(source) & others) == 0, "an older file is made private");
+    }
+
+    Directory.Delete(folder, recursive: true);
+    return Task.CompletedTask;
+});
+
 await Run("bridge /api/v1/instagram/collect route", async () =>
 {
     using var bridge = new LocalBridgeServer(() => new BridgeStatus());
@@ -754,7 +917,7 @@ await Run("native messaging host", async () =>
     Check(NativeHost.OriginFromArguments(["chrome-extension://abcdefghijklmnopabcdefghijklmnop/", "--parent-window=1"]) == "chrome-extension://abcdefghijklmnopabcdefghijklmnop", "Chromium start");
     Check(NativeHost.OriginFromArguments(["/x/com.downloadmaster.bridge.json", NativeHost.FirefoxExtensionId]) is not null, "Firefox start");
     Check(NativeHost.OriginFromArguments(["get", "https://e.test/a"]) is null, "normal start");
-    Check(NativeHost.IsExtensionId(NativeHost.UnpackedExtensionId(runDir)), "unpacked id shape");
+    Check(NativeHost.IsExtensionId(ExtensionTrust.UnpackedExtensionId(runDir)), "unpacked id shape");
 
     async Task<List<System.Text.Json.Nodes.JsonNode>> Talk(params string[] messages)
     {
@@ -990,6 +1153,13 @@ async Task Run(string name, Func<Task> body)
         failures.Add($"{name}: {ex.Message}");
         Console.WriteLine($"  FAIL {name}: {ex.Message}");
     }
+}
+
+static async Task<int> ExternalToolRunnerForTests(string exe, params string[] arguments)
+{
+    using var process = Process.Start(new ProcessStartInfo(exe, arguments) { UseShellExecute = false, CreateNoWindow = true })!;
+    await process.WaitForExitAsync();
+    return process.ExitCode;
 }
 
 static void Check(bool condition, string message)

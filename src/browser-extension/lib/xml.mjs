@@ -20,8 +20,10 @@ const invalid = () => new Error('The manifest is not valid XML.');
 
 /** Position of the ">" that ends the tag starting at `from`; one inside quotes does not count. */
 function tagEnd(source, from) {
+  let end = -1;
   for (let at = from; ;) {
-    const end = source.indexOf('>', at);
+    // Only when a quoted part ran past it: searching again after every quote takes far too long for many quotes.
+    if (end < at) end = source.indexOf('>', at);
     if (end < 0) throw invalid();
     let quote = -1;
     for (let i = at; i < end; i++) {

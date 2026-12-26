@@ -45,6 +45,7 @@
     <Compile Include="..\DownloadMaster\Services\LocalizationService.cs" Link="Shared\Services\LocalizationService.cs" />
     <Compile Include="..\DownloadMaster\Services\Localization\*.cs" Link="Shared\Services\Localization\%(Filename)%(Extension)" />
     <Compile Include="..\DownloadMaster\Services\Bridge\BridgeModels.cs" Link="Shared\Services\Bridge\BridgeModels.cs" />
+    <Compile Include="..\DownloadMaster\Services\Bridge\ExtensionTrust.cs" Link="Shared\Services\Bridge\ExtensionTrust.cs" />
     <Compile Include="..\DownloadMaster\Services\Bridge\LocalBridgeServer.cs" Link="Shared\Services\Bridge\LocalBridgeServer.cs" />
     <Compile Include="..\DownloadMaster\Services\Bridge\SingleInstance.cs" Link="Shared\Services\Bridge\SingleInstance.cs" />
     <Compile Include="..\DownloadMaster\Models\DownloadQueue.cs" Link="Shared\Models\DownloadQueue.cs" />

@@ -291,6 +291,152 @@ await Run("server without Range support downloads on one connection", async () =
     Check(server.RequestsFor("/norange.bin").Count() == 2, "expected probe + one full GET");
 });
 
+await Run("redirects: the login stays with its site", async () =>
+{
+    var data = MakeData(300_000, seed: 21);
+    server.Files["/moved.bin"] = data;
+    var login = new Dictionary<string, string> { ["Cookie"] = "session=secret", ["Authorization"] = "Bearer secret", ["Referer"] = "https://example.test/" };
+
+    // 127.0.0.1 → localhost is another site.
+    server.Redirects["/away.bin"] = $"http://localhost:{server.Port}/moved.bin";
+    var away = NewItem(server.Url("/away.bin"), connections: 2);
+    away.RequestHeaders = login;
+    await service.DownloadAsync(away, 2, null, null, CancellationToken.None);
+    Check(await ShaFile(away.OutputPath) == Sha(data), "content after a redirect to another site");
+    Check(server.RequestsFor("/away.bin").All(r => r.Cookie == "session=secret" && r.Authorization == "Bearer secret"), "the first site gets the login");
+    Check(server.RequestsFor("/moved.bin").Any() && server.RequestsFor("/moved.bin").All(r => r.Cookie is null && r.Authorization is null),
+        "another site must not get the login");
+
+    // There and back: the other site chose the address, so the login stays out.
+    server.Files["/back.bin"] = data;
+    server.Redirects["/bounce1.bin"] = $"http://localhost:{server.Port}/bounce2.bin";
+    server.Redirects["/bounce2.bin"] = server.Url("/back.bin");
+    var bounce = NewItem(server.Url("/bounce1.bin"), connections: 1);
+    bounce.RequestHeaders = login;
+    await service.DownloadAsync(bounce, 1, null, null, CancellationToken.None);
+    Check(server.RequestsFor("/back.bin").All(r => r.Cookie is null && r.Authorization is null), "no login after coming back");
+
+    // On the same site it goes along (relative address).
+    server.Files["/same.bin"] = data;
+    server.Redirects["/here.bin"] = "/same.bin";
+    var here = NewItem(server.Url("/here.bin"), connections: 1);
+    here.RequestHeaders = login;
+    await service.DownloadAsync(here, 1, null, null, CancellationToken.None);
+    Check(server.RequestsFor("/same.bin").All(r => r.Cookie == "session=secret" && r.Authorization == "Bearer secret"), "the same site keeps the login");
+
+    server.Redirects["/loop.bin"] = "/loop.bin";
+    var looped = false;
+    try { await service.ProbeAsync(server.Url("/loop.bin"), CancellationToken.None); }
+    catch (InvalidOperationException ex) { looped = ex.Message.Contains("redirects"); }
+    Check(looped, "a redirect loop ends with an error");
+
+    foreach (var (from, to, allowed) in new[]
+    {
+        ("https://example.com/a", "https://example.com:8443/b", true),
+        ("https://www.example.com/a", "https://dl.example.com/b", true),
+        ("https://www.example.com/a", "https://example.com/b", true),
+        ("https://example.com/a", "http://example.com/b", false),
+        ("https://user.example.com/a", "https://example.com/b", false),
+        ("https://a.example.com/a", "https://b.example.com/b", false),
+        ("https://example.com/a", "https://example.com.evil.test/b", false),
+        ("https://example.com/a", "https://notexample.com/b", false),
+        ("https://www.com/a", "https://evil.com/b", false),
+    })
+        Check(DownloadHttp.MaySendCookies(new Uri(from), new Uri(to)) == allowed, $"{from} → {to} should be {allowed}");
+});
+
+await Run("a silent server: reconnect, continue, and give up in the end", async () =>
+{
+    var (stall, answer) = (DownloadHttp.StallTimeout, DownloadHttp.ResponseTimeout);
+    DownloadHttp.StallTimeout = TimeSpan.FromMilliseconds(700);
+    try
+    {
+        // Goes silent once after 200 KB; the new connection asks for the rest only.
+        var data = MakeData(1 * MB, seed: 22);
+        server.Files["/quiet.bin"] = data;
+        var silences = 0;
+        server.StallAfter = (path, _) => path == "/quiet.bin" && server.RequestsFor(path).Count() == 2 && silences++ == 0 ? 200 * 1024 : null;
+        var item = NewItem(server.Url("/quiet.bin"), connections: 1);
+        await service.DownloadAsync(item, 1, null, null, CancellationToken.None);
+        Check(silences == 1, "the test server never went silent");
+        Check(await ShaFile(item.OutputPath) == Sha(data), "content after a silent connection");
+        Check(server.RequestsFor("/quiet.bin").Last().RangeStart is > 0, "should continue, not start over");
+
+        // Never sends a byte: an error, with or without range support.
+        foreach (var path in new[] { "/dead.bin", "/dead-norange.bin" })
+        {
+            server.Files[path] = data;
+            if (path == "/dead-norange.bin")
+                server.NoRanges[path] = true;
+            server.StallAfter = (p, start) => p == path && server.RequestsFor(p).Count() > 1 ? 32 * 1024 * (start == 0 ? 1 : 0) : null;
+            var clock = Stopwatch.StartNew();
+            var gaveUp = false;
+            try { await service.DownloadAsync(NewItem(server.Url(path), connections: 1), 1, null, null, CancellationToken.None); }
+            catch (DownloadStalledException) { gaveUp = true; }
+            Check(gaveUp && clock.Elapsed < TimeSpan.FromSeconds(15), $"{path} should fail ({clock.Elapsed.TotalSeconds:0.0}s)");
+        }
+
+        // Accepts the connection but never answers.
+        using var mute = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        mute.Start();
+        DownloadHttp.ResponseTimeout = TimeSpan.FromMilliseconds(700);
+        var timedOut = false;
+        try { await service.ProbeAsync($"http://127.0.0.1:{((System.Net.IPEndPoint)mute.LocalEndpoint).Port}/x.bin", CancellationToken.None); }
+        catch (TimeoutException) { timedOut = true; }
+        Check(timedOut, "a server that never answers is a timeout");
+    }
+    finally
+    {
+        server.StallAfter = (_, _) => null;
+        (DownloadHttp.StallTimeout, DownloadHttp.ResponseTimeout) = (stall, answer);
+    }
+});
+
+await Run("a file that appears meanwhile is kept, and so is the download", async () =>
+{
+    var data = MakeData(1 * MB, seed: 23);
+    server.Files["/taken.bin"] = data;
+    server.Throttle = (path, _) => path == "/taken.bin" ? 1 * MB : 0;
+    try
+    {
+        var item = NewItem(server.Url("/taken.bin"), connections: 1);
+        var download = service.DownloadAsync(item, 1, null, null, CancellationToken.None);
+        var other = Path.Combine(item.SaveFolder, "taken.bin");
+        while (!File.Exists(other + ".part") && !download.IsCompleted)
+            await Task.Delay(20);
+        File.WriteAllText(other, "someone else's");
+        await download;
+
+        Check(File.ReadAllText(other) == "someone else's", "the other file must stay as it is");
+        Check(Path.GetFileName(item.OutputPath) == "taken (1).bin" && item.Title == "taken (1).bin", $"saved as '{item.OutputPath}'");
+        Check(await ShaFile(item.OutputPath) == Sha(data), "content");
+        Check(!File.Exists(other + ".part"), "no .part left");
+        if (OperatingSystem.IsWindows())
+            Check(WebFileMark.IsSet(item.OutputPath) && !WebFileMark.IsSet(other), "the download is marked as coming from the internet");
+    }
+    finally
+    {
+        server.Throttle = (_, _) => 0;
+    }
+});
+
+await Run("killed right after the rename: not downloaded again", async () =>
+{
+    var data = MakeData(1 * MB, seed: 24);
+    server.Files["/done.bin"] = data;
+    var item = NewItem(server.Url("/done.bin"), connections: 1);
+    var output = Path.Combine(item.SaveFolder, "done.bin");
+    File.WriteAllBytes(output, data);
+    FileDownloadStateStore.Save(new FileDownloadState
+    {
+        Id = item.Id, Url = item.Url, DownloadUrl = item.Url, OutputPath = output, PartPath = output + ".part", TotalBytes = data.Length,
+        SupportsRanges = true, Segments = [new FileDownloadSegmentState { Start = 0, End = data.Length - 1, Downloaded = data.Length }]
+    });
+    await service.DownloadAsync(item, 1, null, null, CancellationToken.None);
+    Check(item.OutputPath == output && Directory.GetFiles(item.SaveFolder).Length == 1, "no second copy");
+    Check(!server.RequestsFor("/done.bin").Any() && FileDownloadStateStore.Load(item.Id) is null, "nothing requested, state forgotten");
+});
+
 // ---- After download: archive extraction and antivirus result mapping (no network) ----------
 
 var archiveRoot = Path.Combine(runDir, "archives");
@@ -487,6 +633,74 @@ await Run("7-Zip formats (.7z, .tar.xz) when 7-Zip is installed", async () =>
     Check(clock.Elapsed < TimeSpan.FromSeconds(30), $"password prompt took {clock.Elapsed.TotalSeconds:0}s");
     Check(File.Exists(locked) && !Directory.Exists(Path.Combine(dir, "locked")), "failed extraction keeps the archive and removes the folder");
     Console.WriteLine($"    7-Zip: {sevenZip}");
+});
+
+await Run("unpacking stops at bombs and before the disk is full; the web mark is passed on", async () =>
+{
+    var dir = Path.Combine(archiveRoot, "bombs");
+    Directory.CreateDirectory(dir);
+    var zeros = new string('0', 4 * MB);
+    var zip = Path.Combine(dir, "bomb.zip");
+    WriteZip(zip, ("small.txt", "x"), ("big.txt", zeros));
+    var tgz = Path.Combine(dir, "tarbomb.tar.gz");
+    WriteTarGz(tgz, ("big.txt", zeros));
+    var archives = new List<string> { zip, tgz };
+    if (ArchiveExtractor.FindSevenZip() is { } sevenZip)
+    {
+        var big = Path.Combine(dir, "big.txt");
+        File.WriteAllText(big, zeros);
+        var seven = Path.Combine(dir, "sevenbomb.7z");
+        var made = await ExternalToolRunner.RunAsync(sevenZip, ["a", "-bd", seven, big], TimeSpan.FromMinutes(1));
+        Check(made.ExitCode == 0, $"7z a failed: {made.Output}");
+        archives.Add(seven);
+    }
+
+    var (allowed, free, ratio) = (ExtractionBudget.AlwaysAllowedBytes, ExtractionBudget.FreeBytes, ExtractionBudget.MaxRatio);
+    ExtractionBudget.MaxRatio = 10;
+    try
+    {
+        foreach (var archive in archives)
+        {
+            ExtractionBudget.AlwaysAllowedBytes = 1 * MB;
+            var result = await ArchiveExtractor.ExtractAsync(archive, deleteArchive: true);
+            Check(result.Outcome == ArchiveExtractOutcome.Failed && result.Detail.Contains("suspiciously"), $"{archive}: {result.Outcome} {result.Detail}");
+            Check(File.Exists(archive) && !Directory.Exists(Path.Combine(dir, ArchiveExtractor.Identify(archive)!.BaseName)), "archive kept, partial folder removed");
+            ExtractionBudget.AlwaysAllowedBytes = allowed;
+        }
+
+        ExtractionBudget.FreeBytes = _ => 2 * MB;
+        var full = await ArchiveExtractor.ExtractAsync(zip, deleteArchive: false);
+        Check(full.Outcome == ArchiveExtractOutcome.Failed && full.Detail.Contains("disk space"), $"full disk: {full.Outcome} {full.Detail}");
+        ExtractionBudget.FreeBytes = free;
+
+        // The stated size may be a lie: what counts is what is written.
+        ExtractionBudget.AlwaysAllowedBytes = 1000;
+        var budget = new ExtractionBudget(dir, 1);
+        budget.CheckTotal(10);
+        budget.Take(900);
+        var stopped = false;
+        try { budget.Take(200); } catch (ArchiveTooLargeException) { stopped = true; }
+        Check(stopped, "written bytes are counted");
+    }
+    finally
+    {
+        (ExtractionBudget.AlwaysAllowedBytes, ExtractionBudget.FreeBytes, ExtractionBudget.MaxRatio) = (allowed, free, ratio);
+    }
+
+    DateTime stated;
+    using (var read = ZipFile.OpenRead(zip))
+        stated = read.GetEntry("small.txt")!.LastWriteTime.DateTime;
+    await Task.Delay(2100); // zip dates have steps of 2 seconds
+    WebFileMark.Set(zip);
+    var normal = await ArchiveExtractor.ExtractAsync(zip, deleteArchive: false);
+    Check(normal.Outcome == ArchiveExtractOutcome.Extracted, $"allowed again: {normal.Outcome} {normal.Detail}");
+    Check(new FileInfo(Path.Combine(normal.TargetFolder, "big.txt")).Length == 4 * MB, "unpacked size");
+    if (OperatingSystem.IsWindows())
+        Check(WebFileMark.IsSet(Path.Combine(normal.TargetFolder, "small.txt")), "files from a marked archive are marked");
+
+    Check(File.GetLastWriteTime(Path.Combine(normal.TargetFolder, "small.txt")) == stated, "unpacked files keep their date");
+
+    Check(ArchiveExtractor.ListedBytes("Path = a.7z\nSize = 999\n\n----------\nPath = x\nSize = 5\nPacked Size = 3\n\nPath = y\nSize = \n\nPath = z\r\nSize = 7\r\n") == 12, "7-Zip listing");
 });
 
 await Run("antivirus exit codes map to clean / threat / could not scan", () =>

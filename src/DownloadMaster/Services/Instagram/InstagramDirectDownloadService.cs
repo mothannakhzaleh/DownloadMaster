@@ -387,7 +387,16 @@ public sealed partial class InstagramDirectDownloadService
         request.Headers.TryAddWithoutValidation("Referer", "https://www.instagram.com/");
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsByteArrayAsync(ct);
+        await using var body = await response.Content.ReadAsStreamAsync(ct);
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var bytes = new MemoryStream();
+        var buffer = new byte[128 * 1024];
+        int read;
+        while ((read = await DownloadHttp.ReadAsync(body, buffer, stall, ct)) > 0)
+            bytes.Write(buffer, 0, read);
+        if (response.Content.Headers.ContentLength is { } expected && bytes.Length < expected)
+            throw new IOException("The connection closed before the whole file arrived.");
+        return bytes.ToArray();
     }
 
     private static string? FindLatestOutput(string folder, string baseName) =>
