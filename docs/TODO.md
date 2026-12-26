@@ -6,6 +6,9 @@ Done items are removed; see the git history and README for what already ships.
 ## Next up
 
 ### Verify on real systems
+- Instagram tab without cookies: a story, a highlight and a post in the logged-in Chrome (Instagram answered HTTP 429 on
+  December 26, 2026; checked against pretend pages only). Retake `docs/images/main-instagram.png` and
+  `extension-installer.png` then.
 - **Status:** CI builds and tests pass on Windows, Linux and macOS; nobody has run the packages by hand yet.
 - Launch the macOS `.dmg` / `.app` (Apple Silicon and Intel) and the Linux `.deb` / `.tar.gz` on a desktop.
 - Windows setup `.exe`: checked in December 2026 (install, tools, downloads, PATH option, update over a running older

@@ -16,6 +16,8 @@ public sealed class InstagramExtensionCollect
 
     private readonly string? _username;
     private readonly string? _code;
+    private readonly string? _section;
+    private readonly string? _storyPk;
     private readonly List<string> _order = [];
     private readonly Dictionary<string, BridgeInstagramItem> _items = new(StringComparer.Ordinal);
     private readonly List<string> _highlightOrder = [];
@@ -27,6 +29,13 @@ public sealed class InstagramExtensionCollect
     {
         _username = string.IsNullOrWhiteSpace(username) ? null : username.Trim().TrimStart('@');
         _code = string.IsNullOrWhiteSpace(code) ? null : code.Trim();
+    }
+
+    public InstagramExtensionCollect(InstagramTarget target)
+        : this(target.Username, target.Code)
+    {
+        _section = target.Section;
+        _storyPk = target.StoryPk;
     }
 
     public int ItemCount => _order.Count;
@@ -275,6 +284,12 @@ public sealed class InstagramExtensionCollect
         if (pk is null && code is null)
             return null;
         if (_code is not null && !string.Equals(code, _code, StringComparison.Ordinal))
+            return null;
+
+        // Opening one story also loads its neighbours, and other people's.
+        if (_section is not null && section != _section)
+            return null;
+        if (_storyPk is not null && pk != _storyPk)
             return null;
 
         var media = (raw.Media ?? [])

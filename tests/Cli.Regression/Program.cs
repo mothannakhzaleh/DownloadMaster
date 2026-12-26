@@ -796,6 +796,34 @@ await Run("Instagram extension collect builds sections, CDN files only", () =>
     });
     Check(single.ItemCount == 1, "a single post keeps only that post");
 
+    // Links to one story or highlight are read the same way, and keep only that.
+    static string Target(string url) => InstagramTarget.Parse(url) is { } t ? $"{t.Username}|{t.Code}|{t.Section}|{t.StoryPk}|{t.PageUrl[25..]}" : "-";
+    Check(Target("https://www.instagram.com/sample/") == "sample||||/sample/", "profile");
+    Check(Target("https://instagram.com/p/Ab_1-x/?img_index=2") == "|Ab_1-x|||/p/Ab_1-x/" && Target("https://www.instagram.com/sample/reel/Ab1/") == "|Ab1|||/p/Ab1/", "posts, old and new form");
+    Check(Target("https://www.instagram.com/stories/sample/123/") == "sample||stories|123|/stories/sample/123/" && Target("https://www.instagram.com/stories/sample/") == "sample||stories||/stories/sample/", "stories");
+    Check(Target("https://www.instagram.com/stories/highlights/555/") == "||highlight:555||/stories/highlights/555/", "highlight");
+    foreach (var none in new[] { "https://www.instagram.com/explore/", "https://instagram.com.evil.test/sample/", "https://www.instagram.com/", "https://www.instagram.com/a%22b/", "ftp://instagram.com/x", "https://www.instagram.com/../" })
+        Check(Target(none) == "-", $"not a target: {none}");
+
+    BridgeInstagramCollectRequest Loaded() => new()
+    {
+        Nonce = "n",
+        Items =
+        [
+            new() { Section = "stories", Pk = "123", Username = "sample", Media = [Img(Cdn + "s1.webp")] },
+            new() { Section = "stories", Pk = "124", Username = "sample", Media = [Img(Cdn + "s2.webp")] },
+            new() { Section = "stories", Pk = "125", Username = "other", Media = [Img(Cdn + "s3.webp")] },
+            new() { Section = "highlight:555", Pk = "126", Username = "sample", Media = [Img(Cdn + "h1.webp")] },
+            new() { Section = "highlight:556", Pk = "127", Username = "sample", Media = [Img(Cdn + "h2.webp")] }
+        ]
+    };
+    foreach (var (link, count) in new[] { ("stories/sample/123/", 1), ("stories/sample/", 2), ("stories/highlights/555/", 1) })
+    {
+        var one = new InstagramExtensionCollect(InstagramTarget.Parse("https://www.instagram.com/" + link)!);
+        one.Add(Loaded());
+        Check(one.ItemCount == count, $"{link} keeps {count} ({one.ItemCount})");
+    }
+
     Check(InstagramExtensionCollect.SafeFileName("a<b>:c/d\\e|f?g*h\"i") == "a_b__c_d_e_f_g_h_i", "file name sanitized");
     Check(!InstagramExtensionCollect.IsAllowedMediaUrl("https://cdninstagram.com.evil.example/x")
         && !InstagramExtensionCollect.IsAllowedMediaUrl("https://user@a.cdninstagram.com/x")

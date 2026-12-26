@@ -93,35 +93,49 @@
                             <Button x:Name="InstagramDownloadButton" Grid.Column="2" Content="Download" Classes="primary" Margin="10,0,0,0" Click="InstagramDownloadButton_Click" />
                         </Grid>
                         <WrapPanel Grid.Row="2" Orientation="Horizontal" Margin="0,12,0,0">
-                            <TextBlock x:Name="InstagramBrowserLabel" Text="Browser for login" VerticalAlignment="Center"
+                            <TextBlock x:Name="InstagramBrowserLabel" Text="Read with" VerticalAlignment="Center"
                                        Classes="secondary" Margin="0,0,8,0" />
-                            <ComboBox x:Name="InstagramBrowserCombo" MinWidth="160" SelectionChanged="InstagramBrowserCombo_SelectionChanged">
+                            <ComboBox x:Name="InstagramBrowserCombo" MinWidth="160" Margin="0,0,12,0"
+                                      SelectionChanged="InstagramBrowserCombo_SelectionChanged">
                                 <ComboBox.ItemTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding DisplayName}" />
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
-                            <Button x:Name="InstagramLoginButton" Content="Open Instagram login" Classes="secondary"
-                                    Margin="12,0,0,0" Click="InstagramLoginButton_Click" />
+                            <Ellipse x:Name="InstagramWayDot" Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock x:Name="InstagramWayText" VerticalAlignment="Center" TextWrapping="Wrap" Classes="secondary"
+                                       Margin="0,0,12,0" />
+                            <Button x:Name="InstagramExtensionButton" Content="Get the extension" Classes="primary small"
+                                    Margin="0,0,10,0" VerticalAlignment="Center" Click="InstagramExtensionButton_Click" />
+                            <Button x:Name="InstagramLoginButton" Content="Open Instagram" Classes="secondary small"
+                                    VerticalAlignment="Center" Click="InstagramLoginButton_Click" />
                         </WrapPanel>
-                        <WrapPanel Grid.Row="3" Margin="0,12,0,0">
-                            <Button x:Name="InstagramImportCookiesButton" Content="Add cookies..." Classes="secondary"
-                                    Click="InstagramImportCookiesButton_Click" />
-                            <Button x:Name="InstagramSyncCookiesButton" Content="Sync from browser" Classes="secondary"
-                                    Margin="10,0,0,0" Click="InstagramSyncCookiesButton_Click" />
-                            <Button x:Name="InstagramClearCookiesButton" Content="Clear cookies" Classes="secondary"
-                                    Margin="10,0,0,0" Click="InstagramClearCookiesButton_Click" />
-                            <TextBlock x:Name="InstagramCookiesStatusText" VerticalAlignment="Center" TextWrapping="Wrap"
-                                       Classes="secondary" Margin="12,8,0,0" />
-                        </WrapPanel>
-                        <Grid Grid.Row="4" Margin="0,12,0,0" ColumnDefinitions="Auto,*,Auto">
+                        <Grid Grid.Row="3" Margin="0,12,0,0" ColumnDefinitions="Auto,*,Auto">
                             <TextBlock x:Name="InstagramSavePathLabel" Text="Save to" VerticalAlignment="Center"
                                        Classes="secondary" Margin="0,0,8,0" />
                             <TextBox x:Name="InstagramSavePathBox" Grid.Column="1" TextChanged="InstagramSavePathBox_TextChanged" />
                             <Button x:Name="InstagramBrowseSavePathButton" Grid.Column="2" Content="..." Margin="8,0,0,0"
                                     Classes="secondary" Padding="12,10" Click="InstagramBrowseSavePath_Click" />
                         </Grid>
+                        <Expander x:Name="InstagramCookiesExpander" Grid.Row="4" Margin="0,12,0,0">
+                            <Expander.Header>
+                                <TextBlock x:Name="InstagramCookiesHeader" Text="Without the extension: cookies" Classes="secondary" />
+                            </Expander.Header>
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Name="InstagramCookiesHintText" TextWrapping="Wrap" Classes="secondary" FontSize="13" />
+                                <WrapPanel>
+                                    <Button x:Name="InstagramSyncCookiesButton" Content="Sync from browser" Classes="secondary"
+                                            Click="InstagramSyncCookiesButton_Click" />
+                                    <Button x:Name="InstagramImportCookiesButton" Content="Add cookies..." Classes="secondary"
+                                            Margin="10,0,0,0" Click="InstagramImportCookiesButton_Click" />
+                                    <Button x:Name="InstagramClearCookiesButton" Content="Clear cookies" Classes="secondary"
+                                            Margin="10,0,0,0" Click="InstagramClearCookiesButton_Click" />
+                                    <TextBlock x:Name="InstagramCookiesStatusText" VerticalAlignment="Center" TextWrapping="Wrap"
+                                               Classes="secondary" Margin="12,0,0,0" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Expander>
                         <TextBlock x:Name="InstagramPreviewText" Grid.Row="5" Margin="0,12,0,0" TextWrapping="Wrap"
                                    Classes="secondary" IsVisible="False" />
                         <Border x:Name="InstagramBrowsePanel" Grid.Row="6" Margin="0,12,0,0" IsVisible="False"

@@ -30,6 +30,8 @@ public partial class ExtensionInstallWindow : Window
         Title = _loc.Get("ExtTitle");
         HeaderText.Text = _loc.Get("ExtHeader");
         IntroText.Text = _loc.Get("ExtIntro");
+        StoreButton.Content = _loc.Get("ExtStore");
+        ManualText.Text = _loc.Get("ExtManual");
         Step1Text.Text = _loc.Get("ExtStep1");
         OpenPageButton.Content = _loc.Get("ExtOpenPage");
         Step2Text.Text = _loc.Get("ExtStep2");
@@ -69,6 +71,21 @@ public partial class ExtensionInstallWindow : Window
         StatusText.Text = _loc.Get(connected ? "ExtConnected" : "ExtNotConnected");
         StatusHint.Text = _loc.Get(connected ? "ExtConnectedHint" : "ExtNotConnectedHint");
         StatusDot.Bind(Shape.FillProperty, StatusDot.GetResourceObservable(connected ? "SuccessBrush" : "ErrorBrush"));
+    }
+
+    private async void Store_Click(object? sender, RoutedEventArgs e)
+    {
+        if (BrowserCombo.SelectedItem is not BrowserChoice choice)
+            return;
+
+        try
+        {
+            InstagramBrowserProfiles.OpenUrl(choice.Browser, BrowserExtensionInstaller.StoreUrl);
+        }
+        catch (Exception ex)
+        {
+            await Dialogs.ShowAsync(this, ex.Message, Title ?? string.Empty, DialogKind.Warning);
+        }
     }
 
     private async void OpenPage_Click(object? sender, RoutedEventArgs e)

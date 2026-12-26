@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     private readonly QueueSet _scheduler;
     private readonly DispatcherTimer _schedulerTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer _clipboardTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+    private readonly DispatcherTimer _instagramTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private ClipboardUrlWatcher _clipboardWatcher = new();
     private bool _clipboardPolling;
     private bool _clipboardMonitorWasOn;
@@ -71,12 +72,19 @@ public partial class MainWindow : Window
             : new SystemFinishActionExecutor(QuitApp);
         _schedulerTimer.Tick += (_, _) => _scheduler.Tick();
         _idleTimer.Tick += (_, _) => ApplySpeedLimit();
+        _instagramTimer.Tick += (_, _) =>
+        {
+            if (IsVisible && SourceTabs.SelectedItem == InstagramTab)
+                UpdateInstagramLoginWay();
+        };
+        _instagramTimer.Start();
         _clipboardTimer.Tick += ClipboardTimer_Tick;
         Closed += (_, _) =>
         {
             _schedulerTimer.Stop();
             _clipboardTimer.Stop();
             _idleTimer.Stop();
+            _instagramTimer.Stop();
         };
         DownloadList.ItemsSource = _items;
         _items.CollectionChanged += (_, _) => UpdateQueueEmptyState();
@@ -97,6 +105,7 @@ public partial class MainWindow : Window
         SavePathBox.Text = _settings.Current.DefaultSavePath;
         BindLanguageCombo();
         BindInstagramBrowserCombo();
+        InstagramCookiesExpander.IsExpanded = !InstagramBrowserProfiles.IsChromiumFamily(GetSelectedInstagramBrowser());
         InstagramSavePathBox.Text = SavePathBox.Text;
         FileDownloadSavePathBox.Text = SavePathBox.Text;
         FileDownloadConnectionsCombo.SelectedIndex = GetFileConnectionsIndex(_settings.Current.FileDownloadConnections);
@@ -580,6 +589,31 @@ public partial class MainWindow : Window
 
     private static bool LooksLikeDirectFile(Uri uri) => LinkKind.LooksLikeDirectFile(uri);
 
+    /// <summary>Says how Instagram is read with the chosen browser: through the extension, or with cookies (Firefox).</summary>
+    private void UpdateInstagramLoginWay()
+    {
+        var chromium = InstagramBrowserProfiles.IsChromiumFamily(GetSelectedInstagramBrowser());
+        var connected = chromium && (Avalonia.Application.Current as App)?.ExtensionSeen == true;
+        InstagramWayText.Text = _loc.Get(!chromium ? "InstagramWayCookies" : connected ? "InstagramWayExtension" : "InstagramWayNoExtension");
+        ToolTip.SetTip(InstagramWayText, chromium && !connected ? _loc.Get("InstagramWayNoExtensionHint") : null);
+        InstagramWayDot.IsVisible = chromium;
+        InstagramWayDot.Bind(Avalonia.Controls.Shapes.Shape.FillProperty,
+            InstagramWayDot.GetResourceObservable(connected ? "SuccessBrush" : "ErrorBrush"));
+        InstagramExtensionButton.IsVisible = chromium && !connected;
+    }
+
+    private async void InstagramExtensionButton_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            InstagramBrowserProfiles.OpenUrl(GetSelectedInstagramBrowser(), BrowserExtensionInstaller.StoreUrl);
+        }
+        catch (Exception ex)
+        {
+            await Dialogs.ShowAsync(this, ex.Message, _loc.Get("InstagramGetExtension"), DialogKind.Warning);
+        }
+    }
+
     private void UpdateInstagramCookiesStatus()
     {
         var path = _settings.Current.InstagramCookiesPath;
@@ -645,10 +679,14 @@ public partial class MainWindow : Window
         FileDownloadSavePathLabel.Text = _loc.Get("SaveTo");
         FileDownloadUrlBox.Watermark = _loc.Get("FileDownloadUrlPlaceholder");
         InstagramHintText.Text = _loc.Get("InstagramHint");
-        InstagramFetchButton.Content = _loc.Get("Fetch");
+        InstagramFetchButton.Content = _loc.Get("InstagramShowList");
         InstagramDownloadButton.Content = _loc.Get("Download");
         InstagramBrowserLabel.Text = _loc.Get("InstagramBrowser");
         InstagramLoginButton.Content = _loc.Get("InstagramLogin");
+        InstagramExtensionButton.Content = _loc.Get("InstagramGetExtension");
+        InstagramCookiesHeader.Text = _loc.Get("InstagramCookiesHeader");
+        InstagramCookiesHintText.Text = _loc.Get("InstagramSyncCookiesHint");
+        UpdateInstagramLoginWay();
         InstagramImportCookiesButton.Content = _loc.Get("InstagramAddCookies");
         InstagramSyncCookiesButton.Content = _loc.Get("InstagramSyncCookies");
         InstagramClearCookiesButton.Content = _loc.Get("InstagramClearCookies");
@@ -1818,8 +1856,7 @@ public partial class MainWindow : Window
             InstagramPreviewText.Text = _loc.Get("Fetching");
 
             var normalized = InstagramUrlHelper.NormalizeDetailed(InstagramUrlBox.Text);
-            if (CanCollectThroughExtension(normalized.Url, out var collectUser, out var collectCode)
-                && await FetchThroughExtensionAsync(collectUser, collectCode))
+            if (ExtensionTarget(normalized.Url) is { } target && await FetchThroughExtensionAsync(target))
                 return;
 
             session = RequireInstagramSession();
@@ -1870,50 +1907,28 @@ public partial class MainWindow : Window
     private static readonly TimeSpan CollectTotalTimeout = TimeSpan.FromMinutes(15);
 
     /// <summary>
-    /// Instagram no longer answers the requests the app used to make for a profile. When the bridge is
-    /// running and the chosen browser can run the DownloadMaster extension, the extension reads the
-    /// profile (or post) from Instagram's own page in that browser instead.
+    /// What to read through the browser extension: it uses Instagram's own page in the chosen browser, with the login
+    /// that is there, so the app needs no cookies. Null when that is not possible (Firefox, or not a known link).
     /// </summary>
-    private bool CanCollectThroughExtension(string url, out string? username, out string? code)
-    {
-        username = null;
-        code = null;
-        if (!ExtensionCookieRelay.BridgeAvailable()
-            || !InstagramBrowserProfiles.IsChromiumFamily(GetSelectedInstagramBrowser()))
-            return false;
-
-        if (InstagramUrlHelper.TryGetUsername(url, out var user) && !string.IsNullOrWhiteSpace(user))
-        {
-            username = user.Trim().TrimStart('@');
-            return true;
-        }
-
-        if (InstagramUrlHelper.IsPostUrl(url) && InstagramShortcodeHelper.TryGetShortcodeFromUrl(url, out var shortcode)
-            && shortcode.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-'))
-        {
-            code = shortcode;
-            return true;
-        }
-
-        return false;
-    }
+    private InstagramTarget? ExtensionTarget(string url) =>
+        ExtensionCookieRelay.BridgeAvailable() && InstagramBrowserProfiles.IsChromiumFamily(GetSelectedInstagramBrowser())
+            ? InstagramTarget.Parse(url)
+            : null;
 
     /// <summary>
-    /// Reads the profile or post through the extension and shows the list. False when the extension
-    /// never answered for a single post: the caller then tries the older yt-dlp way.
+    /// Reads the profile, post, story or highlight through the extension and shows the list. False when that gave
+    /// nothing for a single link and there are cookies: the caller then tries the older way.
     /// </summary>
-    private async Task<bool> FetchThroughExtensionAsync(string? username, string? code)
+    private async Task<bool> FetchThroughExtensionAsync(InstagramTarget wanted)
     {
         var browser = GetSelectedInstagramBrowser();
         var browserName = InstagramBrowserProfiles.DisplayName(browser);
-        var target = username is not null ? "@" + username : code!;
+        var target = wanted.Label;
+        var canTryCookies = !wanted.IsProfile && InstagramCookiesBuilder.HasSavedCookies();
 
         using var collect = InstagramCollectRelay.Begin();
-        var builder = new InstagramExtensionCollect(username, code);
-        var page = username is not null
-            ? $"https://www.instagram.com/{Uri.EscapeDataString(username)}/"
-            : $"https://www.instagram.com/p/{code}/";
-        InstagramBrowserProfiles.OpenUrl(browser, $"{page}#downloadmaster-collect={collect.Nonce}");
+        var builder = new InstagramExtensionCollect(wanted);
+        InstagramBrowserProfiles.OpenUrl(browser, $"{wanted.PageUrl}#downloadmaster-collect={collect.Nonce}");
         InstagramPreviewText.Text = string.Format(_loc.Get("InstagramCollectWaiting"), target, browserName);
 
         var started = DateTime.UtcNow;
@@ -1947,7 +1962,7 @@ public partial class MainWindow : Window
                 _loc.Get(builder.TabHidden ? "InstagramCollectHidden" : "InstagramCollectProgress"), target, browserName, builder.ItemCount);
         }
 
-        if (!heard && code is not null)
+        if (builder.ItemCount == 0 && canTryCookies)
         {
             InstagramPreviewText.Text = _loc.Get("Fetching");
             return false;
@@ -1975,8 +1990,8 @@ public partial class MainWindow : Window
         // download handlers, so it may have no cookies at all.
         var session = InstagramCookieSession.Create(_settings.Current.InstagramCookiesPath);
         session.DetachTempDirectory();
-        ShowInstagramBrowse(builder.BuildSections(_loc.Get), session, username ?? code!);
-        if (username is not null && (!builder.Done || builder.Partial))
+        ShowInstagramBrowse(builder.BuildSections(_loc.Get), session, target.TrimStart('@'));
+        if (wanted.IsProfile && (!builder.Done || builder.Partial))
             InstagramPreviewText.Text += Environment.NewLine + Environment.NewLine + _loc.Get("InstagramCollectPartial");
         return true;
     }
@@ -2020,12 +2035,12 @@ public partial class MainWindow : Window
             }
 
             var normalized = InstagramUrlHelper.NormalizeDetailed(InstagramUrlBox.Text ?? string.Empty);
-            if (CanCollectThroughExtension(normalized.Url, out var collectUser, out var collectCode))
+            if (ExtensionTarget(normalized.Url) is { } target)
             {
                 ClearInstagramBrowse();
                 InstagramPreviewText.IsVisible = true;
                 InstagramPreviewText.Text = _loc.Get("Fetching");
-                if (await FetchThroughExtensionAsync(collectUser, collectCode))
+                if (await FetchThroughExtensionAsync(target))
                 {
                     if (_instagramBrowseItems.Count > 0 && _instagramBrowseSession is not null)
                         await EnqueueInstagramUrlsAsync(_instagramBrowseItems.Where(x => x.Selected), _instagramBrowseSession);
@@ -2279,6 +2294,8 @@ public partial class MainWindow : Window
 
         _settings.Current.InstagramBrowser = option.Browser;
         _settings.Save(_settings.Current);
+        InstagramCookiesExpander.IsExpanded = !InstagramBrowserProfiles.IsChromiumFamily(option.Browser);
+        UpdateInstagramLoginWay();
     }
 
     private async void InstagramBrowseSavePath_Click(object? sender, RoutedEventArgs e)

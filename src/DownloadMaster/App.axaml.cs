@@ -109,6 +109,9 @@ public partial class App : Application
         });
     }
 
+    /// <summary>The extension has talked to this run of the app. It only does so when the browser has something to ask.</summary>
+    public bool ExtensionSeen => _bridge?.LastExtensionContactUtc is not null;
+
     public bool BridgeRunning => _bridge?.IsRunning == true;
 
     private ExtensionInstallWindow? _extensionWindow;

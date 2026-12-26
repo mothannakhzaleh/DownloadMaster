@@ -75,10 +75,11 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 - Playlists · progress, speed and ETA · **Open folder** and **Play** when done
 
 ### Instagram
-- Download a **post / reel / story** link, or browse a **profile** (stories, highlights, posts) with thumbnails
-- With the browser extension (2.1.0+) in Chrome / Edge / Brave, **Fetch** reads the profile from Instagram's own page in your logged-in browser (Instagram no longer answers the app directly); keep that tab visible while it reads. Opening the stories can show you as a viewer
+- Download a **post / reel / story / highlight** link, or browse a **profile** (stories, highlights, posts) with thumbnails
+- **No cookies needed** with the browser extension (2.1.0+) in Chrome / Edge / Brave: the app opens the page in your logged-in browser and the extension passes on what Instagram shows there; keep that tab visible while it reads a profile. Reading stories can show you as a viewer
+- For a single photo or video, the extension's own Download button on instagram.com is enough; no app needed
 - Carousel & highlight rows — one item or the whole batch
-- Cookies: sync from Chrome / Edge / Brave / Firefox / Chromium, paste from DevTools, or clear
+- Firefox, or without the extension: cookies, synced from the browser or pasted from DevTools
 
 ### Queue & automation
 - **Named queues** (Settings → *Download queues…*): each with its own number of downloads at once, speed limit and daily window; choose one for new videos, move downloads with *⋯*
@@ -135,10 +136,10 @@ Nothing else to install: each package contains the app, **yt-dlp**, **FFmpeg** a
 **Latest build:** the [`nightly` release](https://github.com/mothannakhzaleh/DownloadMaster/releases/tag/nightly) is rebuilt on every push to `master` with the same standalone packages (`DownloadMaster-nightly-*`) and becomes the **latest release** as soon as all tests pass on Windows, Linux and macOS. It always holds only the newest build.
 `SHA256SUMS.txt` on the release page lists checksums.
 
-**Install the browser extension:** right-click the tray icon → **Install browser extension…** (or Settings →
-*Browser extension…*). It opens your browser's extensions page; turn on **Developer mode**, click
-**Load unpacked** and pick the folder the window shows. The window turns green when the extension is connected.
-An extension the app does not know (Firefox, or a copy loaded from another folder) has to be allowed once in the app.
+**Install the browser extension:** get it from the [Chrome Web Store](https://chromewebstore.google.com/detail/onpmbmmjfhephefdnallpnmhhkbdgkin)
+(Chrome, Edge, Brave and other Chromium browsers), or right-click the tray icon → **Install browser extension…**, which also
+explains how to load it from a folder. An extension the app does not know (Firefox, or a copy loaded from a folder of your
+own) has to be allowed once in the app.
 
 #### macOS: first launch (unsigned app)
 

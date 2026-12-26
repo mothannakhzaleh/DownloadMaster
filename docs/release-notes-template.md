@@ -10,6 +10,12 @@
 
 - Unexpected errors are written to a file on your computer (About → *Error reports*); nothing is sent
 
+#### Instagram
+
+- The Instagram tab needs no cookies with the extension in Chrome, Edge or Brave, also for single stories and highlights;
+  the cookie buttons moved into their own section for Firefox
+- The extension installs from the Chrome Web Store
+
 #### Video sites
 
 - yt-dlp updates itself once a day, so video sites keep working; Settings → *Video sites (yt-dlp)* or

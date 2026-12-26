@@ -19,6 +19,9 @@ public static class BrowserExtensionInstaller
         InstagramBrowser.Chromium
     ];
 
+    /// <summary>Edge, Brave and other Chromium browsers can install from it too.</summary>
+    public const string StoreUrl = "https://chromewebstore.google.com/detail/" + Bridge.ExtensionTrust.ChromeWebStoreId;
+
     public static string BundledDir => Path.Combine(AppContext.BaseDirectory, "browser-extension");
 
     public static string InstallDir => Path.Combine(AppPaths.DataDir, "browser-extension");

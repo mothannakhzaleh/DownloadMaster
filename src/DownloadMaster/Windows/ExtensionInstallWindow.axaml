@@ -27,20 +27,26 @@
             </StackPanel>
         </Border>
 
+        <WrapPanel>
+            <ComboBox x:Name="BrowserCombo" MinWidth="170" Margin="0,0,10,0">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button x:Name="StoreButton" Content="Get it from the Chrome Web Store" Classes="primary" Click="Store_Click" />
+        </WrapPanel>
+
+        <Expander>
+        <Expander.Header>
+            <TextBlock x:Name="ManualText" Text="Other way: load it from a folder" Classes="secondary" />
+        </Expander.Header>
         <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
             <TextBlock Grid.Row="0" Text="1" Classes="h2" Margin="0,8,14,0" />
             <StackPanel Grid.Row="0" Grid.Column="1" Spacing="8" Margin="0,8,0,10">
                 <TextBlock x:Name="Step1Text" Text="Open your browser's extensions page" FontWeight="SemiBold" />
-                <WrapPanel>
-                    <ComboBox x:Name="BrowserCombo" MinWidth="170" Margin="0,0,10,0">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding DisplayName}" />
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <Button x:Name="OpenPageButton" Content="Open extensions page" Classes="primary" Click="OpenPage_Click" />
-                </WrapPanel>
+                <Button x:Name="OpenPageButton" Content="Open extensions page" Classes="secondary" Click="OpenPage_Click" />
             </StackPanel>
 
             <TextBlock Grid.Row="1" Text="2" Classes="h2" Margin="0,8,14,0" />
@@ -58,6 +64,7 @@
                 </Grid>
             </StackPanel>
         </Grid>
+        </Expander>
 
         <TextBlock x:Name="FootText" Classes="secondary" FontSize="12" TextWrapping="Wrap"
                    Text="The extension only talks to DownloadMaster on this computer (127.0.0.1). If the app is closed, the browser downloads as usual." />
