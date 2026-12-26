@@ -97,7 +97,7 @@ public sealed partial class YtDlpUpdater
             Directory.CreateDirectory(ToolLocator.UpdatedToolsDir);
             using var alone = LockFolder();
             var files = $"{_site}/releases/download/{latest}";
-            var expected = FindChecksum(await ReadTextAsync($"{files}/SHA2-256SUMS", ct).ConfigureAwait(false), asset)
+            var expected = FindChecksum(await DownloadHttp.ReadTextAsync($"{files}/SHA2-256SUMS", MaxListBytes, ct).ConfigureAwait(false), asset)
                 ?? throw new InvalidDataException($"The release {latest} has no checksum for {asset}.");
 
             var temp = Path.Combine(ToolLocator.UpdatedToolsDir, DownloadPrefix + latest + ToolLocator.ExeSuffix);
@@ -211,25 +211,6 @@ public sealed partial class YtDlpUpdater
             .Select(parts => parts[0])
             .FirstOrDefault();
 
-    private static async Task<string> ReadTextAsync(string url, CancellationToken ct)
-    {
-        using var response = await DownloadHttp.GetAsync(url, null, null, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        await using var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        using var text = new MemoryStream();
-        var buffer = new byte[8 * 1024];
-        int read;
-        while ((read = await DownloadHttp.ReadAsync(body, buffer, stall, ct).ConfigureAwait(false)) > 0)
-        {
-            text.Write(buffer, 0, read);
-            if (text.Length > MaxListBytes)
-                throw new InvalidDataException("The list of checksums is larger than it can be.");
-        }
-
-        return System.Text.Encoding.ASCII.GetString(text.ToArray());
-    }
-
     /// <summary>
     /// Uses the file engine: several connections, the speed limit, and an interrupted download continues the next
     /// time, even after a restart. Returns the path of the finished file.
@@ -318,13 +299,18 @@ public sealed partial class YtDlpUpdater
 
     private static void TryDelete(string path)
     {
-        try
+        // The antivirus may hold a file that was just written; one that is running stays until the next time.
+        for (var attempt = 1; attempt <= 5; attempt++)
         {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // in use: next time
+            try
+            {
+                File.Delete(path);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(100 * attempt);
+            }
         }
     }
 }

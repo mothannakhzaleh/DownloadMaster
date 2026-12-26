@@ -2,5 +2,12 @@
   <PropertyGroup>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
     <Prefer32Bit>false</Prefer32Bit>
+    <!-- Number of the release workflow's run (0 = built by hand); the app compares it to find newer versions. -->
+    <BuildNumber Condition="'$(BuildNumber)' == ''">0</BuildNumber>
+    <ProjectRepository Condition="'$(ProjectRepository)' == ''">https://github.com/mothannakhzaleh/DownloadMaster</ProjectRepository>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="BuildNumber" Value="$(BuildNumber)" />
+    <AssemblyMetadata Include="Repository" Value="$(ProjectRepository)" />
+  </ItemGroup>
 </Project>

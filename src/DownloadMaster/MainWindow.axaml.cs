@@ -182,6 +182,52 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
+    // ---- New version of DownloadMaster ----------------------------------------------------------
+
+    private AppRelease? _newerRelease;
+
+    public void ShowUpdateNotice(AppRelease release)
+    {
+        _newerRelease = release;
+        ApplyUpdateNotice();
+    }
+
+    private void ApplyUpdateNotice()
+    {
+        UpdateNotice.IsVisible = _newerRelease is { } release && _settings.Current.NotifyAboutUpdates
+            && release.Build > _settings.Current.DismissedUpdateBuild;
+        UpdateNoticeText.Text = string.Format(_loc.Get("UpdateAvailable"), LeftToRight(_newerRelease?.Version), LeftToRight(AppUpdateChecker.CurrentVersion));
+        UpdateDownloadButton.Content = _loc.Get("UpdateDownload");
+        UpdateDismissButton.Content = _loc.Get("UpdateNotNow");
+    }
+
+    /// <summary>Keeps "2.0.0-nightly.21" in one piece inside right-to-left text.</summary>
+    private static string LeftToRight(string? text) => $"\u200E{text}\u200E";
+
+    private async void UpdateDownloadButton_Click(object? sender, RoutedEventArgs e)
+    {
+        var page = new AppUpdateChecker().DownloadPage;
+        try
+        {
+            PlatformShell.OpenUrl(page);
+        }
+        catch (Exception ex)
+        {
+            await Dialogs.ShowAsync(this, $"{ex.Message}\n{page}", _loc.Get("UpdateDownload"), DialogKind.Warning);
+        }
+    }
+
+    private void UpdateDismissButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_newerRelease is { } release)
+        {
+            _settings.Current.DismissedUpdateBuild = release.Build;
+            _settings.Save(_settings.Current);
+        }
+
+        ApplyUpdateNotice();
+    }
+
     /// <summary>The first time the window hides to the tray, say that the app is still running there.</summary>
     private void ShowTrayNoticeOnce()
     {
@@ -568,6 +614,7 @@ public partial class MainWindow : Window
     {
         TitleText.Text = _loc.Get("AppTitle");
         SubtitleText.Text = _loc.Get("AppSubtitle");
+        ApplyUpdateNotice();
         FetchButton.Content = _loc.Get("Fetch");
         DownloadButton.Content = _loc.Get("Download");
         QualityLabel.Text = _loc.Get("Quality");

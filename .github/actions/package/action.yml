@@ -53,6 +53,7 @@ runs:
           -p:EnableCompressionInSingleFile=true \
           -p:DebugType=None \
           -p:Version="$VERSION" \
+          -p:BuildNumber="$GITHUB_RUN_NUMBER" \
           -o out/publish
         rm -f out/publish/tools/ffmpeg/.gitkeep
         ls -la out/publish
@@ -73,6 +74,7 @@ runs:
           -p:EnableCompressionInSingleFile=true \
           -p:DebugType=None \
           -p:Version="$VERSION" \
+          -p:BuildNumber="$GITHUB_RUN_NUMBER" \
           -o out/cli
         case "$RID" in
           win-*) cli_exe=downloadmaster-cli.exe ;;

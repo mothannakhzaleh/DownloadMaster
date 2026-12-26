@@ -59,6 +59,9 @@ public partial class App : Application
             StartBridge();
             ApplyRemoteAccess(_window.Settings);
             RefreshInstalledExtension();
+            _ = Task.Run(() => new AppUpdateChecker().RunDailyAsync(
+                () => _window.Settings.Current.NotifyAboutUpdates,
+                release => Dispatcher.UIThread.Post(() => _window.ShowUpdateNotice(release)), _closing.Token));
             _ = Task.Run(() => new YtDlpUpdater().RunDailyAsync(
                 () => _window.Settings.Current.UpdateYtDlpAutomatically, null, _closing.Token));
 

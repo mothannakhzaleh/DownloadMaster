@@ -386,6 +386,31 @@ await Run("yt-dlp arguments: file type, names, no login on the command line", ()
     return Task.CompletedTask;
 });
 
+await Run("notice about a new app version", async () =>
+{
+    void Latest(string json) => files.Files["/dm/releases/latest/download/version.json"] = Encoding.UTF8.GetBytes(json);
+    Task<AppRelease?> Check21() => new AppUpdateChecker(files.Url("/dm"), build: 21).CheckAsync();
+
+    Check(await Check21() is null, "a release without the file is no update and no error");
+    Latest("""{"version":"2.0.0-nightly.22","build":22}""");
+    Check(await Check21() is { Version: "2.0.0-nightly.22", Build: 22 }, "newer");
+    Check(await new AppUpdateChecker(files.Url("/dm"), build: 22).CheckAsync() is null, "the same version");
+    Check(await new AppUpdateChecker(files.Url("/dm"), build: 0).CheckAsync() is null && AppUpdateChecker.CurrentBuild == 0, "a build of one's own is left alone");
+    Latest("""{"version":"2.0.0","build":30}""");
+    Check(await Check21() is { Version: "2.0.0" }, "a stable release after a nightly");
+    foreach (var odd in new[] { "[]", "{}", """{"version":"<b>x</b>","build":99}""", """{"version":"3.0.0","build":"99"}""", """{"version":7,"build":99}""" })
+    {
+        Latest(odd);
+        Check(await Check21() is null, $"ignored: {odd}");
+    }
+
+    Latest("not json");
+    var failed = false;
+    try { await Check21(); } catch (System.Text.Json.JsonException) { failed = true; }
+    Check(failed, "unreadable");
+    Check(new AppUpdateChecker().DownloadPage == "https://github.com/mothannakhzaleh/DownloadMaster/releases/latest", "download page");
+});
+
 await Run("yt-dlp update: newest, checksum, broken program, old versions", async () =>
 {
     const string version = "2026.12.12";

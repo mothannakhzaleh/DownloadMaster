@@ -22,6 +22,10 @@ public sealed class AppSettings
     public string NamingTemplate { get; set; } = "{title}_{quality}.{ext}";
     /// <summary>Look for a new yt-dlp once a day (only when it came with DownloadMaster).</summary>
     public bool UpdateYtDlpAutomatically { get; set; } = true;
+    /// <summary>Show a notice when a new version of DownloadMaster is out.</summary>
+    public bool NotifyAboutUpdates { get; set; } = true;
+    /// <summary>Build number of the version the user said "not now" to; only a newer one is shown again.</summary>
+    public int DismissedUpdateBuild { get; set; }
     public bool DownloadSubtitles { get; set; }
     public bool ClipboardMonitor { get; set; } = true;
     public AppTheme Theme { get; set; } = AppTheme.Dark;

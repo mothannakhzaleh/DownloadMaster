@@ -121,6 +121,10 @@
                 <Button x:Name="BrowserExtensionButton" Content="Browser extension…" Classes="secondary"
                         HorizontalAlignment="Left" Margin="0,0,0,14" Click="BrowserExtensionButton_Click" />
 
+                <CheckBox x:Name="UpdateNoticeCheck" Margin="0,0,0,14">
+                    <TextBlock x:Name="UpdateNoticeText" TextWrapping="Wrap" Text="Tell me when a new version of DownloadMaster is out" />
+                </CheckBox>
+
                 <TextBlock x:Name="ThemeLabel" Text="Theme" Classes="secondary" Margin="0,0,0,6" />
                 <ComboBox x:Name="ThemeCombo" Margin="0,0,0,14" />
 

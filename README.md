@@ -85,6 +85,7 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 - **Scheduler**: start downloads at / pause downloads at a time of day
 - **The list survives a restart**: unfinished downloads come back stopped, ready to resume; scheduled ones wait for their window. Browser cookies are never written to disk, so a download that needs your login asks you to start it again in the browser and then continues the same file
 - **When all downloads finish**: nothing, sleep, shut down or quit (60-second countdown with Cancel)
+- **New version notice**: once a day the app looks at the latest GitHub release and shows a small notice with a download button (nothing is installed by itself; turn it off in Settings)
 - **Clipboard monitor**: copy a download link → the "download caught" window opens
 - **Start with the OS** in the tray (Windows, macOS, Linux)
 

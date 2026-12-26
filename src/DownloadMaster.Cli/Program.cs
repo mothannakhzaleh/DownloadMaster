@@ -24,7 +24,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help" or "/?")
 
 if (args[0] is "-v" or "--version" or "version")
 {
-    Console.WriteLine($"downloadmaster-cli {version}");
+    Console.WriteLine($"downloadmaster-cli {DownloadMaster.Services.AppUpdateChecker.CurrentVersion}");
     return ExitCodes.Ok;
 }
 

@@ -171,6 +171,12 @@ jobs:
           (cd out/extension/firefox && zip -q -r -X "$GITHUB_WORKSPACE/dist/DownloadMaster-$TAG-browser-extension-firefox.zip" .)
           ls -la dist
 
+      # The app reads it from the latest release to tell its user about a new version (AppUpdateChecker).
+      - name: Version file
+        run: |
+          printf '{"version":"%s","build":%d}\n' "$VERSION" "$GITHUB_RUN_NUMBER" > dist/version.json
+          node -e 'const v = JSON.parse(require("fs").readFileSync("dist/version.json", "utf8")); if (!v.version || !(v.build > 0)) process.exit(1); console.log(v)'
+
       - name: Checksums
         run: |
           cd dist

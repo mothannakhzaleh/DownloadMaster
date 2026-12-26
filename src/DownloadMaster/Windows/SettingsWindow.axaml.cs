@@ -137,6 +137,7 @@ public partial class SettingsWindow : Window
         SchedulerStartBox.Text = s.SchedulerStartTime;
         SchedulerStopCheck.IsChecked = s.SchedulerStopEnabled;
         SchedulerStopBox.Text = s.SchedulerStopTime;
+        UpdateNoticeCheck.IsChecked = s.NotifyAboutUpdates;
         YtDlpAutoCheck.IsChecked = s.UpdateYtDlpAutomatically;
         _queues = s.Queues;
         _mediaQueue = s.MediaQueue;
@@ -167,6 +168,7 @@ public partial class SettingsWindow : Window
         DeleteArchiveCheck.Content = _loc.Get("SettingsDeleteArchive");
         ScanAntivirusText.Text = _loc.Get("SettingsScanAntivirus");
         AfterDownloadHintText.Text = _loc.Get("SettingsAfterDownloadHint");
+        UpdateNoticeText.Text = _loc.Get("SettingsUpdateNotice");
         YtDlpHeader.Text = _loc.Get("SettingsYtDlpHeader");
         YtDlpAutoText.Text = _loc.Get("SettingsYtDlpAuto");
         YtDlpUpdateButton.Content = _loc.Get("SettingsYtDlpUpdate");
@@ -241,6 +243,7 @@ public partial class SettingsWindow : Window
         result.RemoteAccessHttps = RemoteHttpsCheck.IsChecked == true;
         result.Queues = _queues;
         result.MediaQueue = _mediaQueue;
+        result.NotifyAboutUpdates = UpdateNoticeCheck.IsChecked == true;
         result.UpdateYtDlpAutomatically = YtDlpAutoCheck.IsChecked == true;
         result.SpeedLimitOnlyWhenInUse = IdleLimitCheck.IsChecked == true;
         result.SpeedLimitIdleMinutes = (int)(IdleMinutesBox.Value ?? 5);

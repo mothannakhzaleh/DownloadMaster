@@ -6,7 +6,6 @@ Done items are removed; see the git history and README for what already ships.
 ## Next up
 
 ### App
-- Tell users about new app versions.
 - Write a crash log.
 
 ### Verify on real systems

@@ -120,6 +120,8 @@ src/DownloadMaster/
   the same bridge on 45780. Relays only the extension's own routes, never `/activate`.
 - **Command line**: `downloadmaster-cli get` drives `DownloadManager` directly; `add` and the app's `/d … /n`
   switches go through `/api/v1/activate` on the bridge (or the remote API when only a server runs).
+- **New versions**: `release.yml` builds the run number into the programs (`BuildNumber`) and publishes it in `version.json`;
+  `AppUpdateChecker` compares the two once a day. Builds made by hand have number 0 and never ask.
 - **Expired links**: HTTP 403/410 keeps the `.part`; catching the same file again offers to continue it.
 
 ## Data and settings

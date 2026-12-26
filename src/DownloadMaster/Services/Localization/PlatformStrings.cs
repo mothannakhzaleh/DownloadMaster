@@ -47,6 +47,10 @@ public static class PlatformStrings
         ["ExtNotConnected"] = "Not connected yet",
         ["ExtNotConnectedHint"] = "Follow the three steps below. This turns green a few seconds after the extension is loaded.",
         ["ExtAllowPrompt"] = "A browser extension wants to send downloads to DownloadMaster:\n\n{0}\n\nChoose Yes only if you just installed the DownloadMaster extension in this browser. You are asked once.",
+        ["UpdateAvailable"] = "DownloadMaster {0} is out. You have {1}.",
+        ["UpdateDownload"] = "Download",
+        ["UpdateNotNow"] = "Not now",
+        ["SettingsUpdateNotice"] = "Tell me when a new version of DownloadMaster is out (checks once a day)",
     };
 
     public static readonly IReadOnlyDictionary<string, string> Arabic = new Dictionary<string, string>
@@ -90,5 +94,9 @@ public static class PlatformStrings
         ["ExtNotConnected"] = "غير متصلة بعد",
         ["ExtNotConnectedHint"] = "اتبع الخطوات الثلاث أدناه. سيتحول المؤشر إلى الأخضر بعد ثوانٍ من تحميل الإضافة.",
         ["ExtAllowPrompt"] = "تريد إضافة متصفح إرسال التنزيلات إلى DownloadMaster:\n\n{0}\n\nاختر نعم فقط إذا كنت قد ثبّت إضافة DownloadMaster في هذا المتصفح للتو. يُطرح هذا السؤال مرة واحدة.",
+        ["UpdateAvailable"] = "صدر DownloadMaster {0}. لديك الإصدار {1}.",
+        ["UpdateDownload"] = "تنزيل",
+        ["UpdateNotNow"] = "ليس الآن",
+        ["SettingsUpdateNotice"] = "أخبرني عند صدور إصدار جديد من DownloadMaster (فحص مرة يومياً)",
     };
 }

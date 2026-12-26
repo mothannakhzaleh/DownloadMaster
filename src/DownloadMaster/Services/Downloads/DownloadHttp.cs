@@ -62,6 +62,26 @@ internal static class DownloadHttp
         }
     }
 
+    /// <summary>A short text file. Throws HttpRequestException with the status when the server refuses it.</summary>
+    public static async Task<string> ReadTextAsync(string url, int maxBytes, CancellationToken ct)
+    {
+        using var response = await GetAsync(url, null, null, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await using var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var text = new MemoryStream();
+        var buffer = new byte[8 * 1024];
+        int read;
+        while ((read = await ReadAsync(body, buffer, stall, ct).ConfigureAwait(false)) > 0)
+        {
+            text.Write(buffer, 0, read);
+            if (text.Length > maxBytes)
+                throw new InvalidDataException("The answer is larger than it can be.");
+        }
+
+        return System.Text.Encoding.UTF8.GetString(text.ToArray());
+    }
+
     /// <summary>
     /// Reads from a response body. Throws <see cref="DownloadStalledException"/> after <see cref="StallTimeout"/>
     /// without a byte. <paramref name="stall"/> is linked to the download's token and reused for every read.

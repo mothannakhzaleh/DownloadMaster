@@ -17,7 +17,7 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Grid Grid.Row="0" Margin="0,0,0,20" ColumnDefinitions="*,Auto">
+        <Grid Grid.Row="0" Margin="0,0,0,20" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
             <StackPanel Orientation="Horizontal">
                 <Image Source="/Assets/app-icon.png" Width="40" Height="40" Margin="0,0,14,0"
                        RenderOptions.BitmapInterpolationMode="HighQuality" />
@@ -40,6 +40,16 @@
                 <Button x:Name="AboutButton" Content="About" Classes="secondary" Margin="0,0,10,0" Click="AboutButton_Click" />
                 <Button x:Name="SettingsButton" Content="Settings" Classes="secondary" Click="SettingsButton_Click" />
             </WrapPanel>
+            <Border x:Name="UpdateNotice" Grid.Row="1" Grid.ColumnSpan="2" Classes="card" Padding="16,10" Margin="0,14,0,0" IsVisible="False"
+                    AutomationProperties.LiveSetting="Polite">
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBlock x:Name="UpdateNoticeText" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button x:Name="UpdateDownloadButton" Grid.Column="1" Content="Download" Classes="primary small" Margin="12,0,0,0"
+                            Click="UpdateDownloadButton_Click" />
+                    <Button x:Name="UpdateDismissButton" Grid.Column="2" Content="Not now" Classes="secondary small" Margin="8,0,0,0"
+                            Click="UpdateDismissButton_Click" />
+                </Grid>
+            </Border>
         </Grid>
 
         <!-- Source tabs -->

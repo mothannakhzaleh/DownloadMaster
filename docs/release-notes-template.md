@@ -4,6 +4,10 @@
 
 ### What's new
 
+#### New versions
+
+- The app tells you when a new version is out, with a button to the download page (Settings can turn it off)
+
 #### Video sites
 
 - yt-dlp updates itself once a day, so video sites keep working; Settings → *Video sites (yt-dlp)* or

@@ -1,4 +1,3 @@
-using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -17,11 +16,10 @@ public partial class AboutWindow : Window
     public AboutWindow(LocalizationService loc)
     {
         InitializeComponent();
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
 
         Title = loc.Get("About");
         TitleText.Text = loc.Get("AppTitle");
-        VersionText.Text = $"{loc.Get("AboutVersion")} {version}";
+        VersionText.Text = $"{loc.Get("AboutVersion")} {AppUpdateChecker.CurrentVersion}";
         DescriptionText.Text = loc.Get("AboutDescription");
         FeaturesText.Text = loc.Get("AboutFeatures");
         AuthorPrefixText.Text = loc.Get("AboutAuthorPrefix");
