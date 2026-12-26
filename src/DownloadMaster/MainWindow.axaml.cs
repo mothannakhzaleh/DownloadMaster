@@ -169,8 +169,10 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
-        // The X button hides to the tray; downloads keep running. Exit from the tray menu quits.
-        if (!_closeForExit && _settings.Current.MinimizeToTray)
+        // The X button hides to the tray; downloads keep running. Exit from the tray menu quits, and so does
+        // Windows: hiding would stop it from shutting down, and the installer from replacing the files.
+        if (!_closeForExit && _settings.Current.MinimizeToTray
+            && e.CloseReason is not (WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown))
         {
             e.Cancel = true;
             Hide();

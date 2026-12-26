@@ -19,6 +19,7 @@
 #### Fixes and security
 
 - Downloads no longer hang when the connection goes silent: the app reconnects and continues
+- Updating with the installer works while DownloadMaster is in the tray, and the app no longer holds up a Windows shutdown
 - MP3, MKV and WebM now work for video downloads; before, the choice had no effect
 - A finished download is never lost when a file with the same name appeared meanwhile
 - Titles with `%` or `$` keep their name

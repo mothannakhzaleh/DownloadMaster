@@ -63,7 +63,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 ; Close a running DownloadMaster (it lives in the tray) before files are replaced.
-CloseApplications=yes
+; "force": versions up to 2.0.0-nightly.25 hide in the tray instead of closing. Their downloads continue later.
+CloseApplications=force
 RestartApplications=no
 ; The PATH task edits the user environment; tell Explorer and new terminals about it.
 ChangesEnvironment=yes
