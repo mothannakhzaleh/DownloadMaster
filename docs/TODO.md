@@ -5,16 +5,13 @@ Done items are removed; see the git history and README for what already ships.
 
 ## Next up
 
-### App
-- Write a crash log.
-
 ### Verify on real systems
 - **Status:** CI builds and tests pass on Windows, Linux and macOS; nobody has run the packages by hand yet.
 - Launch the macOS `.dmg` / `.app` (Apple Silicon and Intel) and the Linux `.deb` / `.tar.gz` on a desktop.
 - Windows setup `.exe`: installing, all bundled tools, downloads and uninstalling were checked with nightly.22 (December
   2026). Still open: the PATH option for `downloadmaster-cli`, and installing over an older version.
-- Load the extension in Chrome / Edge with **Load unpacked** and catch a real download and a video;
-  with the app closed, download an HLS and a DASH video.
+- Browser to app: a download with a login went from Chromium through the extension into the real app (December 2026).
+  Still open: the same with a video, in Edge, and with the installed app and the store's extension.
 - Open the remote-control page on a phone over Wi-Fi: scan the QR code, accept the certificate (Windows asks to allow
   the app through the firewall).
 - `downloadmaster-cli native-host install`, then the extension's native helper switch, in Chrome, Edge and Firefox.
@@ -29,10 +26,8 @@ Done items are removed; see the git history and README for what already ships.
 - Instagram and Facebook button: the data of real Facebook reels, photo posts and photo stories was checked in a
   logged-in browser (December 2026). Still to try there: Facebook video stories and albums, everything on Instagram,
   and the button itself on both sites.
-- Next version (after 2.4.2 is approved): includes a fix for manifests with very many quotes, which could freeze the
-  download tab.
-- Chrome Web Store: 2.4.2 has been in review since December 25, 2026 (users have 2.0.2 until it is approved). Then
-  set up the automatic upload (chrome-web-store.md) and submit it to Edge Add-ons.
+- Chrome Web Store: 2.4.2 is live since December 26, 2026. Next is 2.4.3 (a playlist with very many quotes could freeze
+  the download tab), through the automatic upload once its Google key exists (chrome-web-store.md). Then Edge Add-ons.
 - Try the Firefox build in Firefox, then submit it to addons.mozilla.org; check the data-collection entries of its
   manifest against Mozilla's policy first.
 - Subtitles, and pause / resume, for HLS / DASH downloads in browser mode.

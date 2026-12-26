@@ -11,11 +11,11 @@ folder, so that `manifest.json` is at the zip root, for example in PowerShell 7:
 
 ```
 New-Item -ItemType Directory -Force ship/chrome-web-store
-Compress-Archive -Force -Path ship/extension/chrome/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.4.2.zip
-Compress-Archive -Force -Path ship/extension/firefox/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.4.2-firefox.zip
+Compress-Archive -Force -Path ship/extension/chrome/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.4.3.zip
+Compress-Archive -Force -Path ship/extension/firefox/* -DestinationPath ship/chrome-web-store/DownloadMaster-extension-2.4.3-firefox.zip
 ```
 
-Each new upload needs a higher `version` in `src/browser-extension/manifest.json`, or pass `--version 2.4.3`.
+Each new upload needs a higher `version` in `src/browser-extension/manifest.json`, or pass `--version 2.4.4`.
 
 **2.3.0 for existing Chrome users:** the two new required permissions have no warning of their own, so the update
 installs without a prompt and the extension is not disabled. `nativeMessaging` is optional and asked for only when

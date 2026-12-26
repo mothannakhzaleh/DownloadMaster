@@ -25,10 +25,24 @@ public partial class AboutWindow : Window
         AuthorPrefixText.Text = loc.Get("AboutAuthorPrefix");
         LicenseText.Text = loc.Get("AboutLicense");
         CloseButton.Content = loc.Get("AboutClose");
+        LogsButton.Content = loc.Get("CrashOpenLogs");
+        LogsButton.IsVisible = CrashLog.Files().Count > 0;
         FlowDirection = loc.IsRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
     }
 
     private void CloseButton_Click(object? sender, RoutedEventArgs e) => Close();
+
+    private async void LogsButton_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            PlatformShell.OpenFolder(CrashLog.Folder);
+        }
+        catch (Exception ex)
+        {
+            await Dialogs.ShowAsync(this, $"{ex.Message}\n{CrashLog.Folder}", Title ?? "About", DialogKind.Warning);
+        }
+    }
 
     private async void Link_Click(object? sender, RoutedEventArgs e)
     {

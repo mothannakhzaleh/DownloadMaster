@@ -125,6 +125,10 @@ public sealed class LocalBridgeServer : IDisposable
             return BridgeResponse.Error(403, "Origin not allowed");
         if (request.Method == "OPTIONS")
             return new BridgeResponse(204, null);
+        var path = request.Path.Split('?')[0].TrimEnd('/');
+        var statusCheck = request.Method == "GET" && path == "/api/v1/status";
+        if (origin is null && statusCheck)
+            origin = StatusCheckOrigin(request);
         if (origin is not null && Trust is { } trust && !trust.IsTrusted(origin))
         {
             if (trust.ShouldAsk(origin))
@@ -132,14 +136,14 @@ public sealed class LocalBridgeServer : IDisposable
             return BridgeResponse.Error(403, "Allow this extension in the DownloadMaster app, then try again");
         }
 
-        if (origin is not null)
+        var fromExtension = origin is not null || (statusCheck && IsExtensionFetch(request));
+        if (fromExtension)
             LastExtensionContactUtc = DateTime.UtcNow;
 
-        var path = request.Path.Split('?')[0].TrimEnd('/');
         switch (request.Method, path)
         {
             case ("GET", "/api/v1/status"):
-                if (origin is not null)
+                if (fromExtension)
                     ExtensionVersion = QueryValue(request.Path, "ext");
                 return BridgeResponse.Json(_status(), BridgeJsonContext.Default.BridgeStatus);
 
@@ -204,6 +208,30 @@ public sealed class LocalBridgeServer : IDisposable
             default:
                 return BridgeResponse.Error(404, "Not found");
         }
+    }
+
+    /// <summary>
+    /// Chrome sends no Origin with an extension's GET, but "Sec-Fetch-Site: none", which web pages cannot set
+    /// (theirs say cross-site) and other programs do not send. "cors" leaves out an address typed by the user.
+    /// </summary>
+    private static bool IsExtensionFetch(BridgeRequest request) =>
+        request.Header("Sec-Fetch-Site") == "none" && request.Header("Sec-Fetch-Mode") == "cors" && request.Path.Contains("ext=");
+
+    /// <summary>
+    /// Who asks for the status, as the extension (2.4.3 and later) says itself in "from". Good enough to ask the user
+    /// about it early; whatever changes something is a POST, where the browser vouches for the Origin.
+    /// </summary>
+    private static string? StatusCheckOrigin(BridgeRequest request)
+    {
+        if (!IsExtensionFetch(request))
+            return null;
+
+        var from = request.Path.Split('?', '&').FirstOrDefault(part => part.StartsWith("from=", StringComparison.Ordinal));
+        var origin = from is null ? null : Uri.UnescapeDataString(from["from=".Length..]);
+        return origin is { Length: <= 100 } && IsExtensionOrigin(origin)
+            && origin[(origin.IndexOf("://", StringComparison.Ordinal) + 3)..].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.')
+            ? origin
+            : null;
     }
 
     private static T? Deserialize<T>(BridgeRequest request, JsonTypeInfo<T> type) where T : class

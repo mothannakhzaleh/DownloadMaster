@@ -347,6 +347,24 @@ await Run("only trusted extensions may connect", async () =>
     Check(asked is [stranger], $"the user is asked once ({asked.Count})");
     Check(bridge.LastExtensionContactUtc is null, "a refused extension does not count as connected");
     Check(await Post("https://evil.example") == 403 && asked.Count == 1, "a web page is refused without a question");
+
+    // A status check as Chrome sends it: no Origin.
+    async Task<int> Status(string query, string site, string mode = "cors")
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{LocalBridgeServer.Port}/api/v1/status{query}");
+        request.Headers.Add("Sec-Fetch-Site", site);
+        request.Headers.Add("Sec-Fetch-Mode", mode);
+        using var response = await http.SendAsync(request);
+        return (int)response.StatusCode;
+    }
+
+    var other = "chrome-extension://" + new string('b', 32);
+    Check(await Status("?ext=2.4.3&from=" + Uri.EscapeDataString(other), "cross-site", "no-cors") == 200 && asked.Count == 1, "a web page cannot make the app ask");
+    Check(await Status("?ext=2.4.3&from=" + Uri.EscapeDataString("chrome-extension://a b<c>"), "none") == 200 && asked.Count == 1, "nor can odd text");
+    Check(bridge.ExtensionVersion == "2.4.3", "counts as an extension, though not which one");
+    Check(await Status("?ext=2.4.3&from=" + Uri.EscapeDataString(other), "none") == 403 && asked is [stranger, var second] && second == other, "asks at the first contact");
+    Check(await Status("?ext=2.4.2", "none") == 200 && bridge.ExtensionVersion == "2.4.2" && bridge.LastExtensionContactUtc is not null, "older extensions still show as connected");
+    Check(await Status("?ext=9.9.9", "cross-site") == 200 && bridge.ExtensionVersion == "2.4.2", "a web page does not count as the extension");
     allowed.Add(stranger);
     Check(await Post(stranger) == 202 && downloads == 1, "works once allowed");
 });
@@ -383,6 +401,23 @@ await Run("yt-dlp arguments: file type, names, no login on the command line", ()
     Check(secret == "--add-header 'Cookie:session=secret; it='\"'\"'s'\n--add-header 'User-Agent:UA \"x\"'\n", $"options on stdin: {secret}");
     var foreign = YtDlpService.HeaderOptions(new Dictionary<string, string> { ["Cookie"] = "a=1; name=José; b=2", ["Referer"] = "https://example.com/é", ["X-Name"] = "é" });
     Check(foreign == "--add-header 'Cookie:a=1; b=2'\n--add-header 'Referer:https://example.com/%C3%A9'\n", $"other letters: {foreign}");
+    return Task.CompletedTask;
+});
+
+await Run("error reports: written, cleaned, limited", () =>
+{
+    var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    var file = CrashLog.Write("test", "crash", new InvalidOperationException(
+        $"GET https://user:pw@files.example.com/a/b.zip?token=secret&x=1 and 'http://x.test/#key' from {home}{Path.DirectorySeparatorChar}Downloads"));
+    Check(file is not null && File.Exists(file), "written");
+    var text = File.ReadAllText(file!);
+    Check(text.StartsWith("test ") && text.Contains("InvalidOperationException") && text.Contains("https://files.example.com/a/b.zip"), text);
+    Check(!text.Contains("secret") && !text.Contains("pw@") && !text.Contains("#key") && !text.Contains(home), "no tokens, logins or user name: " + text);
+    for (var i = 0; i < 30; i++)
+        CrashLog.Write("test", "error", new Exception("again"));
+    Check(CrashLog.Files().Count == 10, $"only the newest are kept ({CrashLog.Files().Count})");
+    Check(CrashLog.Write("test", "error", null) is null, "an error that repeats does not fill the disk");
+    Directory.Delete(CrashLog.Folder, recursive: true);
     return Task.CompletedTask;
 });
 

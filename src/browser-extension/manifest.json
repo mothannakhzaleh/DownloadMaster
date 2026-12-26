@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "DownloadMaster",
   "short_name": "DownloadMaster",
-  "version": "2.4.2",
+  "version": "2.4.3",
   "description": "Download files, videos and HLS or DASH streams in your browser, or hand them to the free DownloadMaster desktop app.",
   "homepage_url": "https://github.com/mothannakhzaleh/DownloadMaster",
   "minimum_chrome_version": "116",

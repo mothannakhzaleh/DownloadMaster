@@ -242,7 +242,7 @@ test('the native helper carries status and requests when the local address fails
   await w.send({ type: 'sendPage', tabId: 5, pageUrl: 'https://site.test/watch' });
   const sent = w.named('native');
   assert.ok(sent.every(([, host]) => host === 'com.downloadmaster.bridge'));
-  assert.deepEqual(sent[0][2], { id: 1, method: 'GET', path: '/status?ext=2.3.0' });
+  assert.deepEqual(sent[0][2], { id: 1, method: 'GET', path: '/status?ext=2.3.0&from=chrome-extension%3A%2F%2Fabcdef' });
   const { id, method, path, body } = sent.at(-1)[2];
   assert.deepEqual([id, method, path, body.streamType], [3, 'POST', '/media-stream', 'page']);
 });

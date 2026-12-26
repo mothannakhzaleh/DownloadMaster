@@ -51,6 +51,9 @@ public static class PlatformStrings
         ["UpdateDownload"] = "Download",
         ["UpdateNotNow"] = "Not now",
         ["SettingsUpdateNotice"] = "Tell me when a new version of DownloadMaster is out (checks once a day)",
+        ["CrashErrorTitle"] = "Something went wrong",
+        ["CrashErrorText"] = "DownloadMaster ran into an unexpected error and carries on. The details are in this file; nothing was sent.",
+        ["CrashOpenLogs"] = "Error reports",
     };
 
     public static readonly IReadOnlyDictionary<string, string> Arabic = new Dictionary<string, string>
@@ -98,5 +101,8 @@ public static class PlatformStrings
         ["UpdateDownload"] = "تنزيل",
         ["UpdateNotNow"] = "ليس الآن",
         ["SettingsUpdateNotice"] = "أخبرني عند صدور إصدار جديد من DownloadMaster (فحص مرة يومياً)",
+        ["CrashErrorTitle"] = "حدث خطأ ما",
+        ["CrashErrorText"] = "واجه DownloadMaster خطأ غير متوقع وسيواصل العمل. التفاصيل في هذا الملف؛ لم يُرسل أي شيء.",
+        ["CrashOpenLogs"] = "تقارير الأخطاء",
     };
 }

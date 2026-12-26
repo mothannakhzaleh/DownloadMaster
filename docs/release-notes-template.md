@@ -8,6 +8,8 @@
 
 - The app tells you when a new version is out, with a button to the download page (Settings can turn it off)
 
+- Unexpected errors are written to a file on your computer (About → *Error reports*); nothing is sent
+
 #### Video sites
 
 - yt-dlp updates itself once a day, so video sites keep working; Settings → *Video sites (yt-dlp)* or
@@ -23,6 +25,7 @@
 - Your browser's cookies stay with the site they belong to, and off the command line of yt-dlp
 - Downloaded programs carry Windows' "from the internet" mark, so SmartScreen checks them
 - Archives that unpack to a suspicious size or would fill the disk are stopped
+- The app shows the extension as connected again, and "Sync from browser" no longer calls it too old
 - Only the DownloadMaster extension may connect to the app; it asks once about any other
 
 #### Queues, limits and remote access
@@ -35,12 +38,12 @@
 - Fixed: cancelled videos kept downloading in the background, cancelled waiting downloads started anyway, changing
   "Max concurrent downloads" needed a restart, parallel video downloads could open the wrong file
 
-#### Browser extension 2.4.2
+#### Browser extension 2.4.3
 
 - Download button on Instagram and Facebook photos, videos, reels and stories, no app needed
 - Downloads HLS and DASH videos without the desktop app: choose the quality, get one `.mp4`
 - Right-click menu, a Firefox build, and an optional native helper when `127.0.0.1` is blocked
-- Fixed: lost or stale video entries, downloads left paused when the browser stopped the extension mid hand-over
+- Fixed: a specially made playlist could freeze the download tab; lost or stale video entries, downloads left paused when the browser stopped the extension mid hand-over
 
 #### Cross-platform — Windows, macOS and Linux
 

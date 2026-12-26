@@ -86,6 +86,7 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 - **The list survives a restart**: unfinished downloads come back stopped, ready to resume; scheduled ones wait for their window. Browser cookies are never written to disk, so a download that needs your login asks you to start it again in the browser and then continues the same file
 - **When all downloads finish**: nothing, sleep, shut down or quit (60-second countdown with Cancel)
 - **New version notice**: once a day the app looks at the latest GitHub release and shows a small notice with a download button (nothing is installed by itself; turn it off in Settings)
+- **Error reports** stay on your computer: unexpected errors are written to `logs/` in the data folder (About → *Error reports*), without tokens from addresses or your user name
 - **Clipboard monitor**: copy a download link → the "download caught" window opens
 - **Start with the OS** in the tray (Windows, macOS, Linux)
 
@@ -315,7 +316,7 @@ come from [`docs/release-notes-template.md`](docs/release-notes-template.md) plu
 
 Holds `settings.json`, the unfinished downloads (`queue.json`, `server-queue.json`), download resume state (`file-downloads/`),
 the remote-access certificate (`remote-certificate.pfx`, private), Instagram cookies (`instagram-cookies.txt`, never
-committed), newer versions of yt-dlp (`tools/`) and the installed copy of the browser extension. Set `DOWNLOADMASTER_DATA_DIR` to use another folder
+committed), newer versions of yt-dlp (`tools/`), error reports (`logs/`) and the installed copy of the browser extension. Set `DOWNLOADMASTER_DATA_DIR` to use another folder
 (the test scripts use `test-output/`).
 
 ---

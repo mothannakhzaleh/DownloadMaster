@@ -53,6 +53,7 @@ public partial class App : Application
                 _remote?.Dispose();
             };
 
+            Dispatcher.UIThread.UnhandledException += OnWindowError;
             _window = new MainWindow();
             _window.Closed += (_, _) => desktop.Shutdown();
             CreateTrayIcon();
@@ -75,6 +76,37 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private readonly Queue<DateTime> _windowErrors = new();
+    private bool _windowErrorShown;
+
+    /// <summary>
+    /// An error in a button or other part of a window: write it down and keep going, so running downloads are not
+    /// lost. Errors that keep coming mean the window is broken for good; then the program may end.
+    /// </summary>
+    private void OnWindowError(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        var now = DateTime.UtcNow;
+        _windowErrors.Enqueue(now);
+        while (now - _windowErrors.Peek() > TimeSpan.FromSeconds(10))
+            _windowErrors.Dequeue();
+        if (_windowErrors.Count > 5 || _window is null)
+            return; // ends the program, which writes it as a crash
+
+        var file = CrashLog.Write("DownloadMaster", "error", e.Exception);
+        e.Handled = true;
+        if (_windowErrorShown)
+            return;
+
+        _windowErrorShown = true;
+        Dispatcher.UIThread.Post(async () =>
+        {
+            await Services.Ui.Dialogs.ShowAsync(
+                $"{_window.Localization.Get("CrashErrorText")}\n\n{CrashLog.Clean(e.Exception.Message)}\n\n{file}",
+                _window.Localization.Get("CrashErrorTitle"), Services.Ui.DialogKind.Error);
+            _windowErrorShown = false;
+        });
     }
 
     public bool BridgeRunning => _bridge?.IsRunning == true;

@@ -5,6 +5,8 @@ using DownloadMaster.Cli;
 // downloadmaster-cli — see Usage.Text or run with --help.
 // Exit codes: 0 ok · 1 download failed · 2 bad arguments · 3 app/server not reachable · 130 cancelled.
 
+DownloadMaster.Services.CrashLog.Install("downloadmaster-cli");
+
 // Started by a browser for native messaging: stdin/stdout carry its messages, nothing else may be printed.
 if (NativeHost.OriginFromArguments(args) is { } extensionOrigin)
     return await NativeHost.RunAsync(extensionOrigin, Console.OpenStandardInput(), Console.OpenStandardOutput(), CancellationToken.None);

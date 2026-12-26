@@ -78,7 +78,9 @@ async function nativeStatus(path) {
 async function getStatus(force = false) {
   if (!force && Date.now() - statusCache.at < 4000) return statusCache.value;
 
-  const path = `/status?ext=${encodeURIComponent(chrome.runtime.getManifest().version)}`;
+  // "from": Chrome sends no Origin with this request, and the app wants to know which extension it talks to.
+  const from = chrome.runtime.getURL('').replace(/\/$/, '');
+  const path = `/status?ext=${encodeURIComponent(chrome.runtime.getManifest().version)}&from=${encodeURIComponent(from)}`;
   const isApp = (json) => json?.app === 'DownloadMaster';
   let value = await httpStatus(path);
   let via = 'http';

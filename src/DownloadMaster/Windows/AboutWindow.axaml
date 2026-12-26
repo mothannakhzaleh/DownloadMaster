@@ -37,6 +37,8 @@
             </StackPanel>
         </ScrollViewer>
 
+        <Button Grid.Row="2" x:Name="LogsButton" Content="Error reports" Classes="secondary" HorizontalAlignment="Left"
+                Margin="0,16,0,0" Padding="16,10" IsVisible="False" Click="LogsButton_Click" />
         <Button Grid.Row="2" x:Name="CloseButton" Content="Close" Classes="primary" IsCancel="True" IsDefault="True"
                 HorizontalAlignment="Right" Margin="0,16,0,0" Padding="20,10" Click="CloseButton_Click" />
     </Grid>

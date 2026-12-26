@@ -122,6 +122,8 @@ src/DownloadMaster/
   switches go through `/api/v1/activate` on the bridge (or the remote API when only a server runs).
 - **New versions**: `release.yml` builds the run number into the programs (`BuildNumber`) and publishes it in `version.json`;
   `AppUpdateChecker` compares the two once a day. Builds made by hand have number 0 and never ask.
+- **Unexpected errors**: `CrashLog` writes them to `logs/` (newest 10, addresses shortened); an error in a window is
+  shown and the app goes on, unless they keep coming.
 - **Expired links**: HTTP 403/410 keeps the `.part`; catching the same file again offers to continue it.
 
 ## Data and settings
