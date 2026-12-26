@@ -165,7 +165,7 @@ variable still wins over the marker. Only the data folder moves; the default dow
 | `scripts/run` | Build, then start (`--sandbox` = data in `test-output/sandbox`) |
 | `scripts/test` | `dotnet run` every project in `tests/` with a sandbox data folder |
 | `scripts/publish` | Self-contained single-file publish → `ship/<rid>/` with `tools/` and `browser-extension/`, plus `downloadmaster-cli` when `src/DownloadMaster.Cli` exists; `--portable` adds the portable marker |
-| `scripts/clean.bat` | Delete `bin/`, `obj/`, `test-output/`, `ship/` |
+| `scripts/clean.bat` | Delete `bin/`, `obj/`, `test-output/` and the app builds in `ship/` |
 | `scripts/release-github.bat` | Local win-x64 release upload (fallback; prefer tagging) |
 | `scripts/screenshots.ps1` | Run the ship build sandboxed and capture `docs/images/*.png` |
 

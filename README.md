@@ -246,7 +246,7 @@ All scripts live in [`scripts/`](scripts/) (`.bat` for Windows, `.sh` for Linux 
 | `test` | Run every regression test project in `tests/` (writes only to `test-output/`) |
 | `publish` | **Ready-to-run build in `ship/<rid>/`** — single exe + `tools/` + `browser-extension/` |
 | `build-extension.mjs` | `node scripts/build-extension.mjs` → Chrome and Firefox builds in `ship/extension/` |
-| `clean.bat` | Remove `bin/`, `obj/`, `test-output/` and `ship/` |
+| `clean.bat` | Remove `bin/`, `obj/`, `test-output/` and the app builds in `ship/` |
 | `release-github.bat` | Local Windows-only release upload (the normal path is GitHub Actions, below) |
 | `screenshots.ps1` | Regenerate the README screenshots from the `ship` build |
 
