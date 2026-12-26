@@ -142,7 +142,13 @@ runs:
           echo "::error::Deno checksum mismatch (expected '$expected', got '$actual')"
           exit 1
         fi
-        unzip -o -q out/dl/deno.zip "$exe" -d out/publish/tools
+        # The Windows machines have 7-Zip but no unzip.
+        if command -v unzip >/dev/null 2>&1; then
+          unzip -o -q out/dl/deno.zip "$exe" -d out/publish/tools
+        else
+          7z e -y -oout/publish/tools out/dl/deno.zip "$exe" > /dev/null
+        fi
+        [ -f "out/publish/tools/$exe" ] || { echo "::error::$exe not found in the Deno archive"; exit 1; }
         chmod +x "out/publish/tools/$exe"
         ls -la out/publish/tools
 
