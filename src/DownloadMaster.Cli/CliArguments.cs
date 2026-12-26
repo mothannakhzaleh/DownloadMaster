@@ -14,7 +14,7 @@ public sealed class CliUsageException(string message) : Exception(message);
 /// <summary>Parsed command line: a command, one optional URL, and options.</summary>
 public sealed class CliArguments
 {
-    private static readonly string[] Commands = ["get", "add", "serve", "list", "pause", "resume", "cancel", "status", "native-host"];
+    private static readonly string[] Commands = ["get", "add", "serve", "list", "pause", "resume", "cancel", "status", "native-host", "update-yt-dlp"];
 
     public string Command { get; private init; } = string.Empty;
     public string? Url { get; private set; }
@@ -208,6 +208,7 @@ public static class Usage
           downloadmaster-cli list [--server host:port]            Downloads of a running server
           downloadmaster-cli pause|resume|cancel <id>             Control a download of a running server (id from list)
           downloadmaster-cli native-host install|uninstall        Register the helper the browser extension can use
+          downloadmaster-cli update-yt-dlp                        Get the newest yt-dlp (for video sites)
           downloadmaster-cli status                               Is the desktop app running?
 
         get options:

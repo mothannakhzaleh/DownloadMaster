@@ -48,6 +48,77 @@ public partial class SettingsWindow : Window
         StartWithOsCheck.IsChecked = _autoStartWasEnabled;
 
         FlowDirection = _loc.IsRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        Closed += (_, _) => _closed.Cancel();
+        Opened += async (_, _) => await ShowYtDlpVersionAsync();
+    }
+
+    private readonly CancellationTokenSource _closed = new();
+
+    // Goes on when the window is closed (a slow connection needs many minutes) and shows up again when it reopens.
+    private static Task<YtDlpUpdateResult>? _ytDlpUpdate;
+    private static double _ytDlpUpdatePart;
+
+    private async Task ShowYtDlpVersionAsync()
+    {
+        if (_ytDlpUpdate is not null)
+        {
+            await WatchYtDlpUpdateAsync();
+            return;
+        }
+
+        try
+        {
+            var version = await new YtDlpUpdater().CurrentVersionAsync(_closed.Token);
+            if (YtDlpUpdateButton.IsEnabled) // no update was started meanwhile
+                YtDlpStatusText.Text = version is null
+                    ? _loc.Get("SettingsYtDlpNone")
+                    : string.Format(_loc.Get("SettingsYtDlpVersion"), version);
+        }
+        catch (OperationCanceledException)
+        {
+            // closed
+        }
+    }
+
+    private async void YtDlpUpdateButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_ytDlpUpdate is null)
+        {
+            _ytDlpUpdatePart = 0;
+            var progress = new Progress<double>(part => _ytDlpUpdatePart = part);
+            _ytDlpUpdate = Task.Run(() => new YtDlpUpdater().UpdateAsync(progress));
+        }
+
+        await WatchYtDlpUpdateAsync();
+    }
+
+    private async Task WatchYtDlpUpdateAsync()
+    {
+        if (_ytDlpUpdate is not { } update)
+            return;
+
+        YtDlpUpdateButton.IsEnabled = false;
+        while (!update.IsCompleted)
+        {
+            YtDlpStatusText.Text = _ytDlpUpdatePart > 0
+                ? string.Format(_loc.Get("SettingsYtDlpDownloading"), (int)(_ytDlpUpdatePart * 100))
+                : _loc.Get("SettingsYtDlpChecking");
+            await Task.WhenAny(update, Task.Delay(500));
+            if (_closed.IsCancellationRequested)
+                return;
+        }
+
+        _ytDlpUpdate = null;
+        YtDlpUpdateButton.IsEnabled = true;
+        try
+        {
+            var result = await update;
+            YtDlpStatusText.Text = string.Format(_loc.Get(result.Updated ? "SettingsYtDlpUpdated" : "SettingsYtDlpNewest"), result.Version);
+        }
+        catch (Exception ex)
+        {
+            YtDlpStatusText.Text = string.Format(_loc.Get("SettingsYtDlpFailed"), ex.Message);
+        }
     }
 
     private void LoadSettings(AppSettings s)
@@ -66,6 +137,7 @@ public partial class SettingsWindow : Window
         SchedulerStartBox.Text = s.SchedulerStartTime;
         SchedulerStopCheck.IsChecked = s.SchedulerStopEnabled;
         SchedulerStopBox.Text = s.SchedulerStopTime;
+        YtDlpAutoCheck.IsChecked = s.UpdateYtDlpAutomatically;
         _queues = s.Queues;
         _mediaQueue = s.MediaQueue;
         IdleLimitCheck.IsChecked = s.SpeedLimitOnlyWhenInUse;
@@ -95,6 +167,10 @@ public partial class SettingsWindow : Window
         DeleteArchiveCheck.Content = _loc.Get("SettingsDeleteArchive");
         ScanAntivirusText.Text = _loc.Get("SettingsScanAntivirus");
         AfterDownloadHintText.Text = _loc.Get("SettingsAfterDownloadHint");
+        YtDlpHeader.Text = _loc.Get("SettingsYtDlpHeader");
+        YtDlpAutoText.Text = _loc.Get("SettingsYtDlpAuto");
+        YtDlpUpdateButton.Content = _loc.Get("SettingsYtDlpUpdate");
+        YtDlpHintText.Text = _loc.Get("SettingsYtDlpHint");
         SchedulerHeader.Text = _loc.Get("SettingsSchedulerHeader");
         SchedulerStartCheck.Content = _loc.Get("SettingsSchedulerStart");
         SchedulerStopCheck.Content = _loc.Get("SettingsSchedulerStop");
@@ -165,6 +241,7 @@ public partial class SettingsWindow : Window
         result.RemoteAccessHttps = RemoteHttpsCheck.IsChecked == true;
         result.Queues = _queues;
         result.MediaQueue = _mediaQueue;
+        result.UpdateYtDlpAutomatically = YtDlpAutoCheck.IsChecked == true;
         result.SpeedLimitOnlyWhenInUse = IdleLimitCheck.IsChecked == true;
         result.SpeedLimitIdleMinutes = (int)(IdleMinutesBox.Value ?? 5);
         if (_newRemoteToken is not null)

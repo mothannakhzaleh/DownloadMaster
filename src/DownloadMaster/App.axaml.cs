@@ -17,6 +17,7 @@ public partial class App : Application
     private IClassicDesktopStyleApplicationLifetime? _desktop;
     private MainWindow? _window;
     private LocalBridgeServer? _bridge;
+    private readonly CancellationTokenSource _closing = new();
     private TrayIcon? _tray;
     private NativeMenuItem? _openItem;
     private NativeMenuItem? _pasteItem;
@@ -47,6 +48,7 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             desktop.Exit += (_, _) =>
             {
+                _closing.Cancel();
                 _bridge?.Dispose();
                 _remote?.Dispose();
             };
@@ -57,6 +59,8 @@ public partial class App : Application
             StartBridge();
             ApplyRemoteAccess(_window.Settings);
             RefreshInstalledExtension();
+            _ = Task.Run(() => new YtDlpUpdater().RunDailyAsync(
+                () => _window.Settings.Current.UpdateYtDlpAutomatically, null, _closing.Token));
 
             var launch = LaunchOptions.Parse(desktop.Args);
             var startMinimized = launch.StartMinimized && _window.MinimizeToTrayEnabled;

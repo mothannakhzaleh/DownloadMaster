@@ -22,6 +22,7 @@ These binaries are **not committed** to the repository because of size and licen
 | Tool | License | Official source | Notes |
 |------|---------|-----------------|-------|
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | [The Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE) | https://github.com/yt-dlp/yt-dlp/releases | `tools/yt-dlp(.exe)` |
+| [Deno](https://github.com/denoland/deno) | [MIT](https://github.com/denoland/deno/blob/main/LICENSE.md) | https://github.com/denoland/deno/releases | `tools/deno(.exe)`; yt-dlp runs YouTube's player code in it |
 | [FFmpeg](https://ffmpeg.org/) (Windows, Linux) | [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) — "gpl" builds include libx264/libx265 | https://github.com/BtbN/FFmpeg-Builds | `tools/ffmpeg/ffmpeg(.exe)` and `ffprobe(.exe)` |
 | [FFmpeg](https://ffmpeg.org/) (macOS, best effort) | [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) | https://ffmpeg.martin-riedl.de/ | Falls back to Homebrew (`brew install ffmpeg`) |
 | espeak-ng (Linux speech, user-installed) | [GPL-3.0-or-later](https://github.com/espeak-ng/espeak-ng/blob/master/COPYING) | https://github.com/espeak-ng/espeak-ng | Not bundled; installed by the user |

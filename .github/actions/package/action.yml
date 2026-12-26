@@ -1,6 +1,6 @@
 # Builds the packages of one system and uploads them as the artifact "release-<rid>".
 # Used by release.yml; may run several times in one job (both macOS packages share a machine).
-# Expects a checkout, the .NET SDK, and PROJECT, YTDLP_BASE and BTBN_BASE from the workflow.
+# Expects a checkout, the .NET SDK, and PROJECT, YTDLP_RELEASES, DENO_BASE and BTBN_BASE from the workflow.
 name: Package
 description: Build, bundle and package DownloadMaster for one runtime identifier
 
@@ -97,8 +97,13 @@ runs:
           *) echo "::error::unknown RID $RID"; exit 1 ;;
         esac
         mkdir -p out/publish/tools
-        curl -fsSL --retry 3 -o "out/publish/tools/$dst" "$YTDLP_BASE/$src"
-        curl -fsSL --retry 3 -o out/SHA2-256SUMS "$YTDLP_BASE/SHA2-256SUMS"
+        # "latest" redirects to .../releases/tag/<version>; the app needs that version to know when to update.
+        ytdlp="$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$YTDLP_RELEASES/latest")"
+        ytdlp="${ytdlp##*/}"
+        [[ "$ytdlp" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]] || { echo "::error::unexpected yt-dlp version '$ytdlp'"; exit 1; }
+        curl -fsSL --retry 3 -o "out/publish/tools/$dst" "$YTDLP_RELEASES/download/$ytdlp/$src"
+        curl -fsSL --retry 3 -o out/SHA2-256SUMS "$YTDLP_RELEASES/download/$ytdlp/SHA2-256SUMS"
+        printf '%s\n' "$ytdlp" > out/publish/tools/yt-dlp.version
         expected="$(awk -v f="$src" '$2 == f { print $1 }' out/SHA2-256SUMS)"
         if command -v sha256sum >/dev/null 2>&1; then
           actual="$(sha256sum "out/publish/tools/$dst" | awk '{ print $1 }')"
@@ -110,7 +115,36 @@ runs:
           exit 1
         fi
         chmod +x "out/publish/tools/$dst"
-        echo "yt-dlp $src -> tools/$dst (sha256 OK)"
+        echo "yt-dlp $ytdlp $src -> tools/$dst (sha256 OK)"
+
+    # yt-dlp runs YouTube's player code in it (without access to files or the network).
+    - name: Bundle Deno
+      shell: bash
+      run: |
+        case "$RID" in
+          win-x64)   src=deno-x86_64-pc-windows-msvc;  exe=deno.exe ;;
+          linux-x64) src=deno-x86_64-unknown-linux-gnu; exe=deno ;;
+          osx-arm64) src=deno-aarch64-apple-darwin;    exe=deno ;;
+          osx-x64)   src=deno-x86_64-apple-darwin;     exe=deno ;;
+          *) echo "::error::no Deno for $RID"; exit 1 ;;
+        esac
+        mkdir -p out/dl
+        curl -fsSL --retry 3 -o out/dl/deno.zip "$DENO_BASE/$src.zip"
+        curl -fsSL --retry 3 -o out/dl/deno.sum "$DENO_BASE/$src.zip.sha256sum"
+        # The Windows list has another layout; the checksum is the only run of 64 hex digits in both.
+        expected="$(grep -oiE '[0-9a-f]{64}' out/dl/deno.sum | head -n 1 | tr 'A-F' 'a-f')"
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual="$(sha256sum out/dl/deno.zip | awk '{ print $1 }')"
+        else
+          actual="$(shasum -a 256 out/dl/deno.zip | awk '{ print $1 }')"
+        fi
+        if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+          echo "::error::Deno checksum mismatch (expected '$expected', got '$actual')"
+          exit 1
+        fi
+        unzip -o -q out/dl/deno.zip "$exe" -d out/publish/tools
+        chmod +x "out/publish/tools/$exe"
+        ls -la out/publish/tools
 
     - name: Bundle FFmpeg (Windows)
       if: runner.os == 'Windows'
@@ -251,7 +285,7 @@ runs:
         cp -R out/publish/. "$stage/"
         cp LICENSE THIRD_PARTY_LICENSES.md "$stage/"
         cp src/DownloadMaster/Assets/app-icon.png "$stage/downloadmaster.png"
-        chmod +x "$stage/DownloadMaster" "$stage/tools/yt-dlp"
+        chmod +x "$stage/DownloadMaster" "$stage/tools/yt-dlp" "$stage/tools/deno"
         chmod +x "$stage/tools/ffmpeg/ffmpeg" "$stage/tools/ffmpeg/ffprobe"
         tar -czf "dist/$PKG_NAME.tar.gz" -C out/stage "$PKG_NAME"
         tar -tzvf "dist/$PKG_NAME.tar.gz" > out/tar-list.txt && head -n 20 out/tar-list.txt
@@ -286,7 +320,7 @@ runs:
         find "$root" -type d -exec chmod 755 {} +
         find "$root" -type f -exec chmod 644 {} +
         chmod 755 "$app/DownloadMaster"
-        for f in "$app/downloadmaster-cli" "$app/tools/yt-dlp" "$app/tools/ffmpeg/ffmpeg" "$app/tools/ffmpeg/ffprobe"; do
+        for f in "$app/downloadmaster-cli" "$app/tools/yt-dlp" "$app/tools/deno" "$app/tools/ffmpeg/ffmpeg" "$app/tools/ffmpeg/ffprobe"; do
           if [ -f "$f" ]; then chmod 755 "$f"; fi
         done
 
@@ -336,7 +370,7 @@ runs:
         # The app looks for tools/ next to its executable (Contents/MacOS/tools).
         cp -R out/publish/. "$macos/"
         rm -f "$macos/tools/README.txt"
-        chmod +x "$macos/DownloadMaster" "$macos/tools/yt-dlp"
+        chmod +x "$macos/DownloadMaster" "$macos/tools/yt-dlp" "$macos/tools/deno"
         chmod +x "$macos"/tools/ffmpeg/* 2>/dev/null || true
         cp LICENSE THIRD_PARTY_LICENSES.md "$res/"
 
@@ -401,7 +435,7 @@ runs:
         # Ad-hoc signature (no Apple Developer ID). Keeps Gatekeeper's
         # "Open Anyway" path available instead of the "app is damaged" error.
         # Nested executables must be signed before the bundle itself.
-        for f in "$macos/downloadmaster-cli" "$macos/tools/yt-dlp" "$macos/tools/ffmpeg/ffmpeg" "$macos/tools/ffmpeg/ffprobe"; do
+        for f in "$macos/downloadmaster-cli" "$macos/tools/yt-dlp" "$macos/tools/deno" "$macos/tools/ffmpeg/ffmpeg" "$macos/tools/ffmpeg/ffprobe"; do
           [ -f "$f" ] || continue
           codesign -v "$f" 2>/dev/null || codesign --force --sign - "$f" || echo "::warning::could not sign $f"
         done

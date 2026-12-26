@@ -71,6 +71,7 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 ### Video (yt-dlp)
 - YouTube, X/Twitter and 1000+ sites · fetch preview with auto-detected quality and format
 - **MP4, MKV, WebM or MP3**: MP3 extracts the audio; WebM only where the site offers it (otherwise the site's own type is kept)
+- **yt-dlp stays up to date by itself**: checked once a day against its official GitHub releases, verified by checksum, kept in the data folder; turn it off or update at once in Settings, or with `downloadmaster-cli update-yt-dlp`
 - Playlists · progress, speed and ETA · **Open folder** and **Play** when done
 
 ### Instagram
@@ -98,7 +99,7 @@ Screenshots are generated from the real app by [`scripts/screenshots.ps1`](scrip
 - **Closes to the tray / menu bar** instead of quitting: open, add URL from clipboard, browser interception on/off, install extension, speed limit, pause/resume all, exit; the first time, a short notice says it is still running there
 - **Single instance** — launching again (or with a URL) hands over to the running app
 - Local bridge for the extension on `127.0.0.1:45780` (loopback only, extension origins only; you confirm every caught download)
-- **Standalone** release: one executable with the .NET runtime inside, plus `tools/` (yt-dlp + FFmpeg) and `browser-extension/`
+- **Standalone** release: one executable with the .NET runtime inside, plus `tools/` (yt-dlp + Deno + FFmpeg) and `browser-extension/`
 
 ---
 
@@ -210,7 +211,8 @@ docker logs downloadmaster                                                      
 `/data` holds the settings, pairing token, certificate and list; `/downloads` the files. The program runs as user id
 1654; a host folder mounted instead of a volume must be writable for it (or add `--user "$(id -u):$(id -g)"`).
 Behind a reverse proxy on the same computer every visitor looks local: let the proxy speak HTTPS to the server and
-keep the pairing link private. Rebuild with `--pull --no-cache` now and then to get the current yt-dlp.
+keep the pairing link private. yt-dlp updates itself inside `/data`; rebuild with `--pull --no-cache` now and then for
+the rest.
 
 ### Requirements
 
@@ -236,7 +238,7 @@ All scripts live in [`scripts/`](scripts/) (`.bat` for Windows, `.sh` for Linux 
 
 | Script | Purpose |
 |--------|---------|
-| `setup-tools` | Download yt-dlp + FFmpeg into `src/DownloadMaster/tools/` (once) |
+| `setup-tools` | Download yt-dlp + Deno + FFmpeg into `src/DownloadMaster/tools/` (once) |
 | `build` | Build Release → `src/DownloadMaster/bin/Release/net10.0/` |
 | `run` | Build and start the app (`run.bat --sandbox` keeps settings and downloads in `test-output/`) |
 | `test` | Run every regression test project in `tests/` (writes only to `test-output/`) |
@@ -267,7 +269,7 @@ scripts/publish.sh          # RID defaults to this machine, e.g. linux-x64 or os
 ```
 ship/win-x64/
 ├── DownloadMaster.exe        ← single file, .NET runtime included
-├── tools/                    ← yt-dlp + FFmpeg
+├── tools/                    ← yt-dlp + Deno (YouTube) + FFmpeg
 ├── browser-extension/        ← installed from the app's tray menu
 ├── LICENSE
 └── THIRD_PARTY_LICENSES.md
@@ -312,7 +314,7 @@ come from [`docs/release-notes-template.md`](docs/release-notes-template.md) plu
 
 Holds `settings.json`, the unfinished downloads (`queue.json`, `server-queue.json`), download resume state (`file-downloads/`),
 the remote-access certificate (`remote-certificate.pfx`, private), Instagram cookies (`instagram-cookies.txt`, never
-committed) and the installed copy of the browser extension. Set `DOWNLOADMASTER_DATA_DIR` to use another folder
+committed), newer versions of yt-dlp (`tools/`) and the installed copy of the browser extension. Set `DOWNLOADMASTER_DATA_DIR` to use another folder
 (the test scripts use `test-output/`).
 
 ---

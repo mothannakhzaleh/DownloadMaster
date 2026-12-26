@@ -55,6 +55,17 @@
                 </CheckBox>
                 <TextBlock x:Name="AfterDownloadHintText" Classes="secondary" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14" />
 
+                <TextBlock x:Name="YtDlpHeader" Text="Video sites (yt-dlp)" FontWeight="SemiBold" Margin="0,4,0,6" />
+                <CheckBox x:Name="YtDlpAutoCheck" Margin="0,0,0,8">
+                    <TextBlock x:Name="YtDlpAutoText" TextWrapping="Wrap" Text="Keep yt-dlp up to date (checks once a day)" />
+                </CheckBox>
+                <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,6">
+                    <Button x:Name="YtDlpUpdateButton" Content="Update now" Classes="secondary small" Click="YtDlpUpdateButton_Click" />
+                    <TextBlock x:Name="YtDlpStatusText" Grid.Column="1" Classes="secondary" FontSize="12" TextWrapping="Wrap"
+                               VerticalAlignment="Center" Margin="12,0,0,0" />
+                </Grid>
+                <TextBlock x:Name="YtDlpHintText" Classes="secondary" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14" />
+
                 <TextBlock x:Name="SchedulerHeader" Text="Queue scheduler" FontWeight="SemiBold" Margin="0,4,0,6" />
                 <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto" Margin="0,0,0,6">
                     <CheckBox x:Name="SchedulerStartCheck" Content="Start downloads at" VerticalAlignment="Center" Margin="0,0,12,6" />

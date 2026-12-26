@@ -4,6 +4,12 @@
 
 ### What's new
 
+#### Video sites
+
+- yt-dlp updates itself once a day, so video sites keep working; Settings → *Video sites (yt-dlp)* or
+  `downloadmaster-cli update-yt-dlp` does it at once
+- Deno is included: yt-dlp needs it for YouTube
+
 #### Fixes and security
 
 - Downloads no longer hang when the connection goes silent: the app reconnects and continues

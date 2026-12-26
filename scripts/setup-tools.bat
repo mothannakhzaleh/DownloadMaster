@@ -1,6 +1,6 @@
 @echo off
 setlocal
-REM Downloads yt-dlp + FFmpeg into src\DownloadMaster\tools (bundled with every build).
+REM Downloads yt-dlp + Deno + FFmpeg into src\DownloadMaster\tools (bundled with every build).
 for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 cd /d "%ROOT%"
 set "TOOLS=src\DownloadMaster\tools"
@@ -16,9 +16,12 @@ echo.
 if not exist "%TOOLS%" mkdir "%TOOLS%"
 if not exist "%FFMPEG_DST%" mkdir "%FFMPEG_DST%"
 
-if not exist "%TOOLS%\yt-dlp.exe" (
+set "NEED_YTDLP="
+if not exist "%TOOLS%\yt-dlp.exe" set "NEED_YTDLP=1"
+if not exist "%TOOLS%\yt-dlp.version" set "NEED_YTDLP=1"
+if defined NEED_YTDLP (
     echo Downloading yt-dlp.exe...
-    powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' -OutFile '%TOOLS%\yt-dlp.exe'"
+    powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; $v = (Invoke-RestMethod 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest').tag_name; Invoke-WebRequest -UseBasicParsing -Uri ('https://github.com/yt-dlp/yt-dlp/releases/download/' + $v + '/yt-dlp.exe') -OutFile '%TOOLS%\yt-dlp.exe'; Set-Content -LiteralPath '%TOOLS%\yt-dlp.version' -Value $v -Encoding ascii"
     if errorlevel 1 (
         echo ERROR: Failed to download yt-dlp.exe
         pause
@@ -26,6 +29,14 @@ if not exist "%TOOLS%\yt-dlp.exe" (
     )
 ) else (
     echo yt-dlp.exe already present.
+)
+
+if not exist "%TOOLS%\deno.exe" (
+    echo Downloading Deno ^(yt-dlp needs it for YouTube^)...
+    powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; $z = Join-Path $env:TEMP ('dm-deno-' + [guid]::NewGuid() + '.zip'); try { Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip' -OutFile $z; Expand-Archive -LiteralPath $z -DestinationPath '%TOOLS%' -Force } finally { Remove-Item -LiteralPath $z -Force -ErrorAction SilentlyContinue }"
+    if errorlevel 1 echo WARNING: Deno was not downloaded; some YouTube formats will be missing.
+) else (
+    echo deno.exe already present.
 )
 
 if exist "%FFMPEG_DST%\ffmpeg.exe" if exist "%FFMPEG_DST%\ffprobe.exe" (

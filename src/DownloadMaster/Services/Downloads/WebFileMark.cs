@@ -28,6 +28,22 @@ public static class WebFileMark
         }
     }
 
+    /// <summary>For a file whose origin has been checked another way.</summary>
+    public static void Clear(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        try
+        {
+            File.Delete(Path.GetFullPath(path) + Stream);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            // it only means one more check by Windows
+        }
+    }
+
     public static bool IsSet(string path)
     {
         if (!OperatingSystem.IsWindows())

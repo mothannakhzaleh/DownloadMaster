@@ -127,6 +127,17 @@ jobs:
           token=0123456789abcdef0123456789abcdef
           docker run --rm --entrypoint yt-dlp downloadmaster:ci --version
           docker run --rm --entrypoint ffmpeg downloadmaster:ci -version | head -n 1
+          # yt-dlp accepts the bundled Deno for YouTube.
+          docker run --rm --entrypoint sh downloadmaster:ci -c 'yt-dlp -v --js-runtimes deno:/usr/local/bin/deno 2>&1 || true' > ytdlp.log
+          grep 'JS runtimes: deno-' ytdlp.log
+          # A real update: the image has the newest yt-dlp, so pretend it is an old one.
+          docker run --rm -u 0 --entrypoint sh downloadmaster:ci -c '
+            set -e
+            downloadmaster-cli update-yt-dlp | grep "is the newest version"
+            echo 2025.12.08 > /usr/local/bin/yt-dlp.version
+            downloadmaster-cli update-yt-dlp | grep "updated to"
+            downloadmaster-cli update-yt-dlp | grep "is the newest version"
+            ls -l /data/tools'
           docker run -d --name dm -p 45781:45781 downloadmaster:ci \
             serve --network -o /downloads --token "$token" --link-host localhost:45781
           for i in $(seq 1 20); do curl -fsSk https://localhost:45781/ >/dev/null 2>&1 && break; sleep 1; done

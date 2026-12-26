@@ -93,6 +93,38 @@ public static class Commands
         }
     }
 
+    // ---- update-yt-dlp -----------------------------------------------------------------------
+
+    public static async Task<int> UpdateYtDlpAsync(CliArguments a, CancellationToken ct)
+    {
+        LoadSettings();
+        var shown = -10;
+        var progress = new SynchronousProgress(part =>
+        {
+            var percent = (int)(part * 100);
+            if (a.Quiet || percent < shown + 10)
+                return;
+            shown = percent;
+            Console.Error.WriteLine($"Downloading {percent}%");
+        });
+        try
+        {
+            var result = await new YtDlpUpdater().UpdateAsync(progress, ct);
+            Console.WriteLine(result.Updated ? $"yt-dlp updated to {result.Version}" : $"yt-dlp {result.Version} is the newest version");
+            return ExitCodes.Ok;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Console.Error.WriteLine($"yt-dlp was not updated: {ex.Message}");
+            return ExitCodes.Failed;
+        }
+    }
+
+    private sealed class SynchronousProgress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value) => report(value);
+    }
+
     private static bool IsFinal(DownloadStatus status) =>
         status is DownloadStatus.Completed or DownloadStatus.Failed or DownloadStatus.Cancelled;
 
@@ -396,6 +428,9 @@ public static class Commands
             ? $"Browser extension bridge: 127.0.0.1:{LocalBridgeServer.Port}"
             : $"Browser extension bridge not started: {bridgeError}");
         Console.WriteLine("Keep the pairing link private: it gives full control of this server. Ctrl+C stops.");
+
+        _ = new YtDlpUpdater().RunDailyAsync(
+            () => current.UpdateYtDlpAutomatically, version => Log($"yt-dlp updated to {version}"), ct);
 
         try
         {

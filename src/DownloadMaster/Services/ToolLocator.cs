@@ -3,9 +3,9 @@ using System.IO;
 namespace DownloadMaster.Services;
 
 /// <summary>
-/// Finds yt-dlp, ffmpeg and ffprobe on Windows, macOS and Linux.
+/// Finds yt-dlp, ffmpeg, ffprobe and deno on Windows, macOS and Linux.
 /// Order: bundled tools folder next to the app, then PATH and common install folders
-/// (Homebrew, /usr/local/bin, /usr/bin, snap).
+/// (Homebrew, /usr/local/bin, /usr/bin, snap). A newer yt-dlp in the data folder (see YtDlpUpdater) goes first.
 /// </summary>
 public static class ToolLocator
 {
@@ -20,10 +20,36 @@ public static class ToolLocator
 
     private static string? _ffmpegFolder;
     private static string? _ytDlpPath;
+    private static string? _ytDlpVersion;
+    private static string? _jsRuntime;
+
+    /// <summary>Where updates of yt-dlp are kept; the installation itself may be read-only or signed.</summary>
+    public static string UpdatedToolsDir => Path.Combine(AppPaths.DataDir, "tools");
+
+    public static string UpdatedYtDlpPath(string version) => Path.Combine(UpdatedToolsDir, UpdatedPrefix + version + ExeSuffix);
+
+    private const string UpdatedPrefix = "yt-dlp-";
 
     /// <summary>Folder that holds both ffmpeg and ffprobe.</summary>
     public static string? FfmpegFolder => _ffmpegFolder;
     public static string? YtDlpExecutable => _ytDlpPath;
+    /// <summary>
+    /// Version of <see cref="YtDlpExecutable"/> when it came with DownloadMaster (the packages write it into
+    /// "yt-dlp.version" next to the program) or from an update; null for any other.
+    /// </summary>
+    public static string? YtDlpVersion => _ytDlpVersion;
+
+    /// <summary>From Homebrew, a package manager or somewhere on PATH: theirs to update.</summary>
+    public static bool IsForeignYtDlp =>
+        _ytDlpPath is not null && _ytDlpVersion is null
+        && !string.Equals(Path.GetDirectoryName(_ytDlpPath), Path.GetFullPath(BundledToolsDir), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The JavaScript program yt-dlp needs for YouTube, as the value of --js-runtimes: the bundled Deno, else an
+    /// installed Deno or Node. Null when there is none, or when yt-dlp may be too old to know the option.
+    /// </summary>
+    public static string? JsRuntime => YtDlpUpdater.CompareVersions(_ytDlpVersion, "2025.11.12") >= 0 ? _jsRuntime : null;
+
     public static bool HasFfmpeg => _ffmpegFolder is not null;
     public static bool HasYtDlp => _ytDlpPath is not null;
 
@@ -44,8 +70,67 @@ public static class ToolLocator
     public static bool ConfigureBundled()
     {
         _ffmpegFolder = ResolveFfmpegFolder();
-        _ytDlpPath = ResolveYtDlp();
+        (_ytDlpPath, _ytDlpVersion) = NewestYtDlp(ResolveYtDlp());
+        _jsRuntime = ResolveJsRuntime();
         return _ytDlpPath is not null;
+    }
+
+    /// <summary>Downloaded versions, newest first.</summary>
+    public static IReadOnlyList<(string Version, string Path)> UpdatedYtDlps()
+    {
+        try
+        {
+            return Directory.Exists(UpdatedToolsDir)
+                ? Directory.GetFiles(UpdatedToolsDir, UpdatedPrefix + "*")
+                    .Select(path => (Version: Path.GetFileName(path)[UpdatedPrefix.Length..], Path: path))
+                    .Where(x => x.Version.EndsWith(ExeSuffix, StringComparison.OrdinalIgnoreCase))
+                    .Select(x => (Version: x.Version[..^ExeSuffix.Length], x.Path))
+                    .Where(x => YtDlpUpdater.IsVersion(x.Version))
+                    .OrderByDescending(x => x.Version, Comparer<string>.Create(YtDlpUpdater.CompareVersions))
+                    .ToList()
+                : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>A new installation of DownloadMaster can bring a newer yt-dlp than the last update did.</summary>
+    private static (string? Path, string? Version) NewestYtDlp(string? installed)
+    {
+        var version = installed is null ? null : ReadVersionNote(installed);
+        return UpdatedYtDlps() is [var updated, ..] && YtDlpUpdater.CompareVersions(updated.Version, version) > 0
+            ? (updated.Path, updated.Version)
+            : (installed, version);
+    }
+
+    private static string? ReadVersionNote(string program)
+    {
+        try
+        {
+            var note = Path.Combine(Path.GetDirectoryName(program)!, "yt-dlp.version");
+            var version = File.Exists(note) ? File.ReadAllText(note).Trim() : null;
+            return YtDlpUpdater.IsVersion(version) ? version : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ResolveJsRuntime()
+    {
+        var bundled = Path.Combine(BundledToolsDir, "deno" + ExeSuffix);
+        if (File.Exists(bundled))
+        {
+            EnsureExecutable(bundled);
+            return "deno:" + bundled;
+        }
+
+        return FindExecutable("deno") is { } deno ? "deno:" + deno
+            : FindExecutable("node") is { } node ? "node:" + node
+            : null;
     }
 
     private static string? ResolveFfmpegFolder()

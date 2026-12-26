@@ -274,6 +274,8 @@ public sealed partial class YtDlpService
         var args = new List<string>();
         if (ToolLocator.FfmpegFolder is { } ffmpeg)
             args.AddRange(["--ffmpeg-location", ffmpeg]);
+        if (ToolLocator.JsRuntime is { } runtime)
+            args.AddRange(["--js-runtimes", runtime]);
         if (!string.IsNullOrWhiteSpace(cookieFile))
             args.AddRange(["--cookies", cookieFile]);
         if (noPlaylist)
@@ -323,6 +325,9 @@ public sealed partial class YtDlpService
 
     private static void EnsureYtDlp()
     {
+        // Another DownloadMaster program may have updated it and removed this version.
+        if (!File.Exists(ToolLocator.YtDlpExecutable))
+            ToolLocator.ConfigureBundled();
         if (ToolLocator.YtDlpExecutable is null)
             throw new FileNotFoundException(
                 "yt-dlp not found. " + ToolLocator.InstallHint);

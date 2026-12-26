@@ -20,6 +20,8 @@ public sealed class AppSettings
     public string DefaultQuality { get; set; } = "1080p";
     public string PreferredFormat { get; set; } = "mp4";
     public string NamingTemplate { get; set; } = "{title}_{quality}.{ext}";
+    /// <summary>Look for a new yt-dlp once a day (only when it came with DownloadMaster).</summary>
+    public bool UpdateYtDlpAutomatically { get; set; } = true;
     public bool DownloadSubtitles { get; set; }
     public bool ClipboardMonitor { get; set; } = true;
     public AppTheme Theme { get; set; } = AppTheme.Dark;

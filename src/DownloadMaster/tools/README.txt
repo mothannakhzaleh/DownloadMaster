@@ -13,6 +13,8 @@ Files per OS:
   tools\yt-dlp.exe           tools/yt-dlp                   tools/yt-dlp
                              (or yt-dlp_linux,              (or yt-dlp_macos)
                               yt-dlp_linux_aarch64)
+  tools\yt-dlp.version       tools/yt-dlp.version           tools/yt-dlp.version
+  tools\deno.exe             tools/deno                     tools/deno
   tools\ffmpeg\ffmpeg.exe    tools/ffmpeg/ffmpeg            tools/ffmpeg/ffmpeg
   tools\ffmpeg\ffprobe.exe   tools/ffmpeg/ffprobe           tools/ffmpeg/ffprobe
 
@@ -28,6 +30,7 @@ Setup (from repository root):
 Manual downloads:
   yt-dlp:  https://github.com/yt-dlp/yt-dlp/releases/latest
            (yt-dlp.exe / yt-dlp_linux / yt-dlp_linux_aarch64 / yt-dlp_macos)
+  Deno:    https://github.com/denoland/deno/releases/latest   (yt-dlp needs it for YouTube)
   FFmpeg:  Windows / Linux  https://github.com/BtbN/FFmpeg-Builds/releases
            Windows          https://www.gyan.dev/ffmpeg/builds/
            macOS            https://ffmpeg.martin-riedl.de/

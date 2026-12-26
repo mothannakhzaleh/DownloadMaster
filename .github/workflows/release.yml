@@ -38,7 +38,8 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
   PROJECT: src/DownloadMaster/DownloadMaster.csproj
-  YTDLP_BASE: https://github.com/yt-dlp/yt-dlp/releases/latest/download
+  YTDLP_RELEASES: https://github.com/yt-dlp/yt-dlp/releases
+  DENO_BASE: https://github.com/denoland/deno/releases/latest/download
   BTBN_BASE: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
 
 jobs:

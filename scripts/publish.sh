@@ -73,8 +73,8 @@ dotnet publish "$PROJECT" -c Release -r "$RID" --self-contained true \
 mkdir -p "$OUTPUT/tools/ffmpeg"
 rm -f "$OUTPUT/tools/ffmpeg/.gitkeep"
 case "$RID" in
-    win-*) names="yt-dlp.exe ffmpeg/ffmpeg.exe ffmpeg/ffprobe.exe" ;;
-    *) names="yt-dlp ffmpeg/ffmpeg ffmpeg/ffprobe" ;;
+    win-*) names="yt-dlp.exe yt-dlp.version deno.exe ffmpeg/ffmpeg.exe ffmpeg/ffprobe.exe" ;;
+    *) names="yt-dlp yt-dlp.version deno ffmpeg/ffmpeg ffmpeg/ffprobe" ;;
 esac
 missing=""
 for name in $names; do

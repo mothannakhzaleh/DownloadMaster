@@ -55,6 +55,8 @@ if errorlevel 1 (
 REM --- Bundled tools (downloaded once into src\DownloadMaster\tools) ---
 set "NEED_TOOLS=0"
 if not exist "%TOOLS%\yt-dlp.exe" set "NEED_TOOLS=1"
+if not exist "%TOOLS%\yt-dlp.version" set "NEED_TOOLS=1"
+if not exist "%TOOLS%\deno.exe" set "NEED_TOOLS=1"
 if not exist "%TOOLS%\ffmpeg\ffmpeg.exe" set "NEED_TOOLS=1"
 if not exist "%TOOLS%\ffmpeg\ffprobe.exe" set "NEED_TOOLS=1"
 if "%NEED_TOOLS%"=="1" (

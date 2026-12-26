@@ -68,6 +68,7 @@ try
         "list" => await Commands.ListAsync(parsed),
         "status" => await Commands.StatusAsync(),
         "pause" or "resume" or "cancel" => await Commands.ActAsync(parsed),
+        "update-yt-dlp" => await Commands.UpdateYtDlpAsync(parsed, cancel.Token),
         "native-host" => parsed.Target == "install" ? NativeHost.Install(parsed.ExtensionIds) : NativeHost.Uninstall(),
         _ => ExitCodes.Usage
     };

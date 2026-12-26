@@ -114,8 +114,20 @@ public static class FileDownloadStateStore
         {
             Directory.CreateDirectory(StoreDirectory);
             // Write-then-rename so a crash mid-save leaves the previous state intact.
-            File.WriteAllText(temp, json);
-            File.Move(temp, path, overwrite: true);
+            // The antivirus may hold the last one for a moment.
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.WriteAllText(temp, json);
+                    File.Move(temp, path, overwrite: true);
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 6)
+                {
+                    Thread.Sleep(50 * attempt);
+                }
+            }
         }
     }
 

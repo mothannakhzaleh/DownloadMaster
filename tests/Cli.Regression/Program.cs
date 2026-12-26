@@ -386,6 +386,130 @@ await Run("yt-dlp arguments: file type, names, no login on the command line", ()
     return Task.CompletedTask;
 });
 
+await Run("yt-dlp update: newest, checksum, broken program, old versions", async () =>
+{
+    const string version = "2026.12.12";
+    var asset = YtDlpUpdater.AssetName!;
+    var program = MakeData(300_000, seed: 77);
+    void Publish(string v, byte[] content, string? checksum = null)
+    {
+        files.Redirects["/yt/releases/latest"] = $"/yt/releases/tag/{v}";
+        files.Files[$"/yt/releases/tag/{v}"] = "page"u8.ToArray();
+        files.Files[$"/yt/releases/download/{v}/{asset}"] = content;
+        files.Files[$"/yt/releases/download/{v}/SHA2-256SUMS"] = Encoding.ASCII.GetBytes($"{new string('0', 64)}  {asset}.zip\n{checksum ?? Sha(content)}  {asset}\n");
+    }
+
+    // Stands in for starting the program: the made-up one cannot run.
+    string? reports = version;
+    var started = new List<string>();
+    var updater = new YtDlpUpdater(files.Url("/yt"), (path, _) =>
+    {
+        started.Add(path);
+        return Task.FromResult(path.Contains("download-") ? reports : null);
+    });
+    async Task<string> Refused()
+    {
+        try { await updater.UpdateAsync(); }
+        catch (InvalidDataException ex) { return ex.Message; }
+        return "accepted";
+    }
+
+    int Installed() => ToolLocator.UpdatedYtDlps().Count;
+    int Files() => Directory.Exists(ToolLocator.UpdatedToolsDir) ? Directory.GetFiles(ToolLocator.UpdatedToolsDir).Count(f => !f.EndsWith("update.lock")) : 0;
+
+    Publish(version, program, checksum: new string('a', 64));
+    Check((await Refused()).Contains("checksum") && Files() == 0, "a wrong checksum is refused, nothing stays");
+    Check(started.All(p => !p.Contains("download-")), "a program with a wrong checksum must never be started");
+    Publish(version, program);
+    reports = null;
+    Check((await Refused()).Contains("does not work") && Files() == 0, "a program that does not start is refused");
+    files.Redirects["/yt/releases/latest"] = "/yt/releases/tag/..%2Fevil";
+    files.Files["/yt/releases/tag/..%2Fevil"] = "page"u8.ToArray();
+    Check((await Refused()).Contains("newest") && Files() == 0, "an odd version name is refused");
+
+    Publish(version, program);
+    using (new FileStream(Path.Combine(ToolLocator.UpdatedToolsDir, "update.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+    {
+        var busy = false;
+        try { await updater.UpdateAsync(); }
+        catch (IOException ex) { busy = ex.Message.Contains("Another"); }
+        Check(busy, "one update at a time, also between programs");
+    }
+
+    // Interrupted (the app was closed): the next attempt continues.
+    Publish(version, program);
+    reports = version;
+    var programPath = $"/yt/releases/download/{version}/{asset}";
+    files.Throttle = (path, _) => path == programPath ? 20_000 : 0;
+    using (var closed = new CancellationTokenSource(1500))
+    {
+        var stopped = false;
+        try { await updater.UpdateAsync(null, closed.Token); }
+        catch (OperationCanceledException) { stopped = true; }
+        Check(stopped && Installed() == 0 && Files() == 1, $"stopped half-way ({Files()} files)");
+    }
+
+    files.Throttle = (_, _) => 0;
+    var before = files.Log.Count;
+    var seen = 0.0;
+    var result = await updater.UpdateAsync(new DirectProgress(p => seen = p));
+    Check(result is { Updated: true, Version: version } && seen == 1, $"updated ({result}, {seen})");
+    Check(files.Log.Skip(before).Where(q => q.Path == programPath).All(q => q.RangeStart is > 0), "continues instead of starting over");
+    Check(Files() == 1 && !WebFileMark.IsSet(ToolLocator.UpdatedYtDlpPath(version)), "nothing but the program is left, without a web mark");
+    Check(ToolLocator.YtDlpExecutable == ToolLocator.UpdatedYtDlpPath(version) && ToolLocator.YtDlpVersion == version, $"in use: {ToolLocator.YtDlpExecutable}");
+    Check(Sha(File.ReadAllBytes(ToolLocator.YtDlpExecutable!)) == Sha(program), "content");
+    if (!OperatingSystem.IsWindows())
+        Check((File.GetUnixFileMode(ToolLocator.YtDlpExecutable!) & UnixFileMode.UserExecute) != 0, "may be started");
+
+    var requests = files.RequestsFor($"/yt/releases/download/{version}/{asset}").Count();
+    Check(await updater.UpdateAsync() is { Updated: false, Version: version }, "nothing newer");
+    Check(files.RequestsFor($"/yt/releases/download/{version}/{asset}").Count() == requests, "not downloaded again");
+
+    foreach (var next in new[] { "2027.01.05", "2027.01.05.1" })
+    {
+        Publish(next, program);
+        reports = next;
+        Check((await updater.UpdateAsync()).Updated && ToolLocator.YtDlpVersion == next, $"then {next}");
+    }
+
+    Check(Installed() == 2, $"the newest and the one before are kept ({Installed()})");
+    File.WriteAllText(Path.Combine(ToolLocator.UpdatedToolsDir, "yt-dlp-9999.99.99.99x" + ToolLocator.ExeSuffix), "x");
+    ToolLocator.ConfigureBundled();
+    Check(ToolLocator.YtDlpVersion == "2027.01.05.1", "other names are ignored");
+    Check(YtDlpUpdater.CompareVersions("2026.12.12", "2026.12.12.1") < 0 && YtDlpUpdater.CompareVersions("2026.02.01", "2026.01.31") > 0
+        && YtDlpUpdater.CompareVersions("2020.01.01", null) > 0, "version order");
+
+    // A runtime is only named to a yt-dlp that is new enough to know the option.
+    var url = new DownloadItem { Url = "https://example.com/v", Title = "a" };
+    Check(YtDlpService.BuildDownloadArguments(url, new AppSettings()).Contains("--js-runtimes") == (ToolLocator.JsRuntime is not null), "JavaScript runtime");
+    Directory.Delete(ToolLocator.UpdatedToolsDir, recursive: true);
+    ToolLocator.ConfigureBundled();
+    Check(ToolLocator.YtDlpVersion is null && ToolLocator.JsRuntime is null, "an unknown version gets no new options");
+
+    var elsewhere = Path.Combine(runDir, "homebrew");
+    Directory.CreateDirectory(elsewhere);
+    File.WriteAllText(Path.Combine(elsewhere, "yt-dlp" + ToolLocator.ExeSuffix), "x");
+    var path = Environment.GetEnvironmentVariable("PATH");
+    try
+    {
+        Environment.SetEnvironmentVariable("PATH", elsewhere + Path.PathSeparator + path);
+        ToolLocator.ConfigureBundled();
+        var foreign = false;
+        try { await updater.UpdateAsync(); }
+        catch (NotSupportedException) { foreign = true; }
+        Check(foreign && Files() == 0, "a yt-dlp from a package manager is left to it");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable("PATH", path);
+        ToolLocator.ConfigureBundled();
+    }
+
+    // Not ours to replace (no version note): the daily check leaves it alone.
+    using var stop = new CancellationTokenSource(200);
+    await updater.RunDailyAsync(() => true, null, stop.Token);
+});
+
 await Run("yt-dlp for real: MP3 and MKV, odd titles, cookies through stdin", async () =>
 {
     // Uses the tools of a developer's checkout; CI has none.
@@ -1292,4 +1416,9 @@ static string FindRepoRoot()
     }
 
     return Directory.GetCurrentDirectory();
+}
+
+sealed class DirectProgress(Action<double> report) : IProgress<double>
+{
+    public void Report(double value) => report(value);
 }

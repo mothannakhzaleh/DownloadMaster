@@ -83,7 +83,7 @@ src/DownloadMaster/
 ├── Styles/Controls.axaml      # Shared look: Button.primary/secondary, RadioButton.chip, Border.card, tabs
 ├── Themes/Theme.axaml         # Dark and Light palettes
 ├── Assets/                    # Icons
-└── tools/                     # yt-dlp + FFmpeg (binaries gitignored; scripts/setup-tools)
+└── tools/                     # yt-dlp + Deno + FFmpeg (binaries gitignored; scripts/setup-tools)
 ```
 
 ## How the parts talk
@@ -139,6 +139,7 @@ variable still wins over the marker. Only the data folder moves; the default dow
 | `queue.json` / `server-queue.json` | Unfinished downloads of the app / list of the headless server (no cookies or headers) |
 | `remote-certificate.pfx` | Self-signed certificate and private key for remote access |
 | `native-host/` | Native messaging manifests (Windows) |
+| `tools/yt-dlp-<version>` | yt-dlp updates (the newest and the one before); used when newer than the bundled one |
 | `instagram-cookies.txt` | Saved Instagram session (never committed) |
 | `browser-extension/` | Copy of the extension that the browser loads ("Load unpacked") |
 
@@ -146,7 +147,8 @@ variable still wins over the marker. Only the data folder moves; the default dow
 
 | Program | Role |
 |---------|------|
-| `tools/yt-dlp(.exe)` | Video metadata and downloads, browser cookie export |
+| `tools/yt-dlp(.exe)`, `yt-dlp.version` | Video metadata and downloads, browser cookie export; `YtDlpUpdater` puts newer versions into the data folder |
+| `tools/deno(.exe)` | Runs YouTube's player code for yt-dlp (`--js-runtimes`), without file or network access |
 | `tools/ffmpeg/ffmpeg(.exe)`, `ffprobe(.exe)` | Merging, Convert tabs, probing |
 | `say` / `espeak-ng` / `spd-say` | Speech tab on macOS / Linux |
 
@@ -154,7 +156,7 @@ variable still wins over the marker. Only the data folder moves; the default dow
 
 | Script | Steps |
 |--------|-------|
-| `scripts/setup-tools` | Download yt-dlp and FFmpeg into `src/DownloadMaster/tools/` |
+| `scripts/setup-tools` | Download yt-dlp, Deno and FFmpeg into `src/DownloadMaster/tools/` |
 | `scripts/build` | `dotnet build -c Release` |
 | `scripts/run` | Build, then start (`--sandbox` = data in `test-output/sandbox`) |
 | `scripts/test` | `dotnet run` every project in `tests/` with a sandbox data folder |

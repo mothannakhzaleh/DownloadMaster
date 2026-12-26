@@ -6,9 +6,7 @@ Done items are removed; see the git history and README for what already ships.
 ## Next up
 
 ### App
-- Update yt-dlp from inside the app (it stays at the version the package was built with, and sites change every few
-  weeks), and tell users about new app versions.
-- yt-dlp needs a JavaScript runtime for all YouTube formats (it warns today): bundle one, such as Deno.
+- Tell users about new app versions.
 - Write a crash log.
 
 ### Verify on real systems

@@ -99,6 +99,9 @@ src/DownloadMaster/tools/ffmpeg/ffprobe.exe
 # Linux / macOS tool binaries (no .exe suffix)
 **/tools/yt-dlp
 **/tools/yt-dlp_*
+**/tools/yt-dlp.version
+**/tools/deno
+**/tools/deno.exe
 **/tools/ffmpeg/ffmpeg
 **/tools/ffmpeg/ffprobe
 

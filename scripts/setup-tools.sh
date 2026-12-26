@@ -4,6 +4,7 @@
 #
 # Downloads into src/DownloadMaster/tools:
 #   tools/yt-dlp                 (yt-dlp_linux / yt-dlp_linux_aarch64 / yt-dlp_macos)
+#   tools/deno                   (runs YouTube's player code for yt-dlp)
 #   tools/ffmpeg/ffmpeg          (Linux: BtbN static build, macOS: martin-riedl.de static build)
 #   tools/ffmpeg/ffprobe
 #
@@ -15,7 +16,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS="$ROOT/src/DownloadMaster/tools"
 FFMPEG_DST="$TOOLS/ffmpeg"
-YTDLP_BASE="https://github.com/yt-dlp/yt-dlp/releases/latest/download"
+YTDLP_RELEASES="https://github.com/yt-dlp/yt-dlp/releases"
+DENO_BASE="https://github.com/denoland/deno/releases/latest/download"
 BTBN_BASE="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest"
 FORCE=0
 [ "${1:-}" = "--force" ] && FORCE=1
@@ -62,13 +64,31 @@ else
     ytdlp_asset="yt-dlp_linux"
 fi
 
-if [ -f "$TOOLS/yt-dlp" ] && [ "$FORCE" -eq 0 ]; then
+if [ -f "$TOOLS/yt-dlp" ] && [ -f "$TOOLS/yt-dlp.version" ] && [ "$FORCE" -eq 0 ]; then
     echo "yt-dlp already present."
 else
     echo "Downloading yt-dlp ($ytdlp_asset)..."
-    download "$YTDLP_BASE/$ytdlp_asset" "$TMP/yt-dlp"
+    ytdlp="$(curl -fsSL -o /dev/null -w '%{url_effective}' "$YTDLP_RELEASES/latest")"
+    ytdlp="${ytdlp##*/}"
+    download "$YTDLP_RELEASES/download/$ytdlp/$ytdlp_asset" "$TMP/yt-dlp"
     chmod +x "$TMP/yt-dlp"
     mv "$TMP/yt-dlp" "$TOOLS/yt-dlp"
+    echo "$ytdlp" > "$TOOLS/yt-dlp.version"
+fi
+
+# ---------------------------------------------------------------- Deno
+case "$arch" in
+    aarch64 | arm64) deno_arch=aarch64 ;;
+    *) deno_arch=x86_64 ;;
+esac
+if [ "$os" = "Darwin" ]; then deno_asset="deno-$deno_arch-apple-darwin.zip"; else deno_asset="deno-$deno_arch-unknown-linux-gnu.zip"; fi
+if [ -f "$TOOLS/deno" ] && [ "$FORCE" -eq 0 ]; then
+    echo "Deno already present."
+else
+    echo "Downloading Deno ($deno_asset)..."
+    download "$DENO_BASE/$deno_asset" "$TMP/deno.zip"
+    unzip -o -q "$TMP/deno.zip" deno -d "$TOOLS"
+    chmod +x "$TOOLS/deno"
 fi
 
 # ---------------------------------------------------------------- FFmpeg
